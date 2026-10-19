@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Palpação Felina: Rins e Bexiga</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <main id="app">
+      <div id="viewport">
+        <canvas id="render" touch-action="none"></canvas>
+        <div id="loading">Carregando modelo…</div>
+        <div id="hud">
+          <div id="hud-organ">Passe o mouse sobre um rim ou a bexiga</div>
+          <div id="hud-force"><span id="hud-force-value">0,00</span> N</div>
+          <div id="hud-bar"><div id="hud-bar-fill"></div></div>
+          <div id="hud-depth">Profundidade: 0,0 mm</div>
+        </div>
+        <div id="help">
+          <b>Palpar:</b> clique em um rim ou na bexiga e arraste para baixo.
+          <b>Girar:</b> arraste fora dos órgãos. <b>Zoom:</b> roda do mouse.
+        </div>
+      </div>
+      <aside id="panel"></aside>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

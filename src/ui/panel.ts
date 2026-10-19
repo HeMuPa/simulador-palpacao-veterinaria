@@ -1,0 +1,229 @@
+import type { OrganGroup, ViewMode } from '../app/organs';
+import {
+  defaultCalibration, exportCalibration, importCalibration, type Calibration,
+} from '../app/calibration';
+
+type Target = 'kidney' | 'bladder' | 'probe';
+
+interface SliderSpec {
+  key: string;
+  label: string;
+  min: number;
+  max: number;
+  step?: number;
+  log?: boolean;
+  format: (v: number) => string;
+  hint?: string;
+}
+
+export interface PanelCallbacks {
+  onViewMode(groupId: string, mode: ViewMode): void;
+  onToggle(name: 'oit' | 'strain' | 'nodes', value: boolean): void;
+  onCalibration(cal: Calibration, changed: Target): void;
+  onResetOrgans(): void;
+}
+
+const num = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const kPa = (v: number) => `${num(v / 1000, v < 10000 ? 2 : 1)} kPa`;
+const pct = (v: number) => `${Math.round(v * 100)}%`;
+
+const TISSUE_SLIDERS: SliderSpec[] = [
+  { key: 'k1', label: 'Rigidez (K1)', min: 300, max: 200000, log: true, format: kPa,
+    hint: 'Escala toda a resistência ao toque. É o controle principal da calibração.' },
+  { key: 'beta', label: 'Não linearidade', min: 0, max: 10, step: 0.1, format: (v) => num(v, 1),
+    hint: 'Quanto o tecido endurece à medida que é deformado (termo cúbico do modelo).' },
+  { key: 'epsC', label: 'Deformação crítica', min: 0.05, max: 0.6, step: 0.01, format: pct,
+    hint: 'A partir desta deformação a resposta passa a ser linear.' },
+  { key: 'damping', label: 'Amortecimento', min: 0.02, max: 1, step: 0.01, format: (v) => num(v, 2),
+    hint: 'Baixo: acomoda rápido. Alto: resposta mais "viscosa" e lenta.' },
+  { key: 'support', label: 'Fixação', min: 10, max: 30000, log: true, format: kPa,
+    hint: 'Quanto o órgão resiste a sair do lugar como um todo (ligamentos, vísceras vizinhas).' },
+];
+
+const BLADDER_SLIDERS: SliderSpec[] = [
+  { key: 'fullness', label: 'Enchimento', min: 0, max: 1, step: 0.01, format: pct,
+    hint: 'Vazia: pequena e flácida. Cheia: maior e bem mais firme.' },
+  { key: 'pressure', label: 'Pressão da urina', min: 1000, max: 1000000, log: true, format: kPa,
+    hint: 'Resistência da urina a ser comprimida (efeito maior com a bexiga cheia).' },
+];
+
+const PROBE_SLIDERS: SliderSpec[] = [
+  { key: 'radiusMm', label: 'Raio do dedo', min: 3, max: 10, step: 0.5, format: (v) => `${num(v, 1)} mm` },
+  { key: 'maxDepthMm', label: 'Profundidade máxima', min: 2, max: 15, step: 0.5, format: (v) => `${num(v, 1)} mm`,
+    hint: 'Limite de quanto o dedo afunda (cerca de 30% da espessura do órgão é seguro).' },
+];
+
+export class Panel {
+  readonly graph: HTMLCanvasElement;
+  readonly stats: HTMLElement;
+  private cal: Calibration;
+  private tissueTab: 'kidney' | 'bladder' = 'kidney';
+  private readonly tissueBody: HTMLElement;
+  private readonly probeBody: HTMLElement;
+
+  constructor(root: HTMLElement, groups: OrganGroup[], cal: Calibration, private readonly cb: PanelCallbacks) {
+    this.cal = structuredClone(cal);
+    root.innerHTML = `
+      <h1>Palpação felina</h1>
+      <div class="subtitle">Rins e bexiga · modelo massa-mola não linear (Basafa et al., 2011)</div>
+    `;
+
+    // Força × profundidade
+    const graphSection = section(root, 'Força × profundidade', true);
+    this.graph = el('canvas', { id: 'graph' }) as HTMLCanvasElement;
+    graphSection.append(this.graph, html('<div class="legend"><span class="now">palpação atual</span><span class="prev">anterior</span></div>'));
+
+    // Calibração
+    const calSection = section(root, 'Calibração do tecido', true);
+    const tabs = el('div', { class: 'tabs' });
+    const tabButtons = (['kidney', 'bladder'] as const).map((t) => {
+      const b = el('button', {}, t === 'kidney' ? 'Rins' : 'Bexiga') as HTMLButtonElement;
+      b.onclick = () => { this.tissueTab = t; tabButtons.forEach((x) => x.classList.toggle('active', x === b)); this.renderTissue(); };
+      return b;
+    });
+    tabButtons[0].classList.add('active');
+    tabs.append(...tabButtons);
+    this.tissueBody = el('div', { class: 'section-body' });
+    const fileInput = el('input', { type: 'file', accept: 'application/json', style: 'display:none' }) as HTMLInputElement;
+    fileInput.onchange = async () => {
+      const file = fileInput.files?.[0];
+      if (!file) return;
+      try {
+        this.setCalibration(await importCalibration(file));
+        (['kidney', 'bladder', 'probe'] as const).forEach((t) => this.cb.onCalibration(this.cal, t));
+      } catch {
+        alert('Não foi possível ler o arquivo de calibração.');
+      }
+      fileInput.value = '';
+    };
+    const buttons = el('div', { class: 'buttons' });
+    buttons.append(
+      button('Restaurar padrão', () => {
+        const def = defaultCalibration();
+        if (this.tissueTab === 'kidney') this.cal.kidney = def.kidney; else this.cal.bladder = def.bladder;
+        this.renderTissue();
+        this.cb.onCalibration(this.cal, this.tissueTab);
+      }),
+      button('Exportar JSON', () => exportCalibration(this.cal)),
+      button('Importar JSON', () => fileInput.click()),
+      fileInput,
+    );
+    calSection.append(tabs, this.tissueBody, buttons);
+
+    // Dedo
+    const probeSection = section(root, 'Dedo virtual', false);
+    this.probeBody = el('div', { class: 'section-body' });
+    probeSection.append(this.probeBody);
+
+    // Visualização
+    const viewSection = section(root, 'Visualização', false);
+    for (const g of groups) {
+      const row = el('div', { class: 'row' });
+      const select = el('select') as HTMLSelectElement;
+      for (const [value, text] of [['opaco', 'Opaco'], ['translucido', 'Translúcido'], ['oculto', 'Oculto']] as const) {
+        const opt = el('option', { value }, text) as HTMLOptionElement;
+        if (g.mode === value) opt.selected = true;
+        select.append(opt);
+      }
+      select.onchange = () => this.cb.onViewMode(g.id, select.value as ViewMode);
+      row.append(el('label', {}, g.label), select);
+      viewSection.append(row);
+    }
+    viewSection.append(
+      checkbox('Mapa de deformação nos órgãos', true, (v) => this.cb.onToggle('strain', v)),
+      checkbox('Transparência correta (mais pesada)', true, (v) => this.cb.onToggle('oit', v)),
+      checkbox('Mostrar nós da física', false, (v) => this.cb.onToggle('nodes', v)),
+      el('div', { class: 'buttons' }, button('Reiniciar órgãos', () => this.cb.onResetOrgans())),
+    );
+
+    this.stats = el('div', { class: 'stats' });
+    root.append(this.stats, html(`
+      <div class="credit">
+        Modelo 3D: <a href="https://sketchfab.com/3d-models/normal-feline-anatomy-digestive-system-ab92a2a9d9024447b0ed4c080ad17106" target="_blank" rel="noopener">Normal Feline Anatomy – Digestive System</a>,
+        por Pixelbeaker (CC BY 4.0), simplificado.<br/>
+        Modelo de tecido: Basafa, Sefati &amp; Okamura, “Assessing the Quality of Force Feedback in Soft Tissue Simulation”, IEEE EMBS 2011.
+      </div>`));
+
+    this.renderTissue();
+    this.renderProbe();
+  }
+
+  /** Substitui a calibração exibida (após importar). */
+  setCalibration(cal: Calibration): void {
+    this.cal = structuredClone(cal);
+    this.renderTissue();
+    this.renderProbe();
+  }
+
+  private renderTissue(): void {
+    const t = this.tissueTab;
+    const specs = t === 'bladder' ? [...BLADDER_SLIDERS, ...TISSUE_SLIDERS] : TISSUE_SLIDERS;
+    this.tissueBody.replaceChildren(...specs.map((s) => slider(s, this.cal[t] as unknown as Record<string, number>, () => this.cb.onCalibration(this.cal, t))));
+  }
+
+  private renderProbe(): void {
+    this.probeBody.replaceChildren(...PROBE_SLIDERS.map((s) => slider(s, this.cal.probe as unknown as Record<string, number>, () => this.cb.onCalibration(this.cal, 'probe'))));
+  }
+}
+
+// ------------------------------------------------------------------ helpers DOM
+
+function el(tag: string, attrs: Record<string, string> = {}, ...children: (string | Node)[]): HTMLElement {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+  node.append(...children);
+  return node;
+}
+
+function html(markup: string): Node {
+  const t = document.createElement('template');
+  t.innerHTML = markup.trim();
+  return t.content.firstChild!;
+}
+
+function section(root: HTMLElement, title: string, open: boolean): HTMLElement {
+  const details = el('details');
+  (details as HTMLDetailsElement).open = open;
+  const body = el('div', { class: 'section-body' });
+  details.append(el('summary', {}, title), body);
+  root.append(details);
+  return body;
+}
+
+function button(label: string, onClick: () => void): HTMLButtonElement {
+  const b = el('button', { type: 'button' }, label) as HTMLButtonElement;
+  b.onclick = onClick;
+  return b;
+}
+
+function checkbox(label: string, checked: boolean, onChange: (v: boolean) => void): HTMLElement {
+  const input = el('input', { type: 'checkbox' }) as HTMLInputElement;
+  input.checked = checked;
+  input.onchange = () => onChange(input.checked);
+  const wrap = el('label', { class: 'check' });
+  wrap.append(input, label);
+  return wrap;
+}
+
+const LOG_STEPS = 1000;
+
+/** Controle deslizante ligado a target[spec.key] (escala log quando spec.log). */
+function slider(spec: SliderSpec, target: Record<string, number>, onChange: () => void): HTMLElement {
+  const row = el('div', { class: 'row' });
+  const value = el('span', { class: 'value' }, spec.format(target[spec.key]));
+  const input = el('input', { type: 'range' }) as HTMLInputElement;
+  if (spec.log) {
+    const lo = Math.log(spec.min), hi = Math.log(spec.max);
+    input.min = '0'; input.max = String(LOG_STEPS); input.step = '1';
+    input.value = String(Math.round(((Math.log(target[spec.key]) - lo) / (hi - lo)) * LOG_STEPS));
+    input.oninput = () => { target[spec.key] = Math.exp(lo + (Number(input.value) / LOG_STEPS) * (hi - lo)); update(); };
+  } else {
+    input.min = String(spec.min); input.max = String(spec.max); input.step = String(spec.step ?? 0.01);
+    input.value = String(target[spec.key]);
+    input.oninput = () => { target[spec.key] = Number(input.value); update(); };
+  }
+  function update() { value.textContent = spec.format(target[spec.key]); onChange(); }
+  row.append(el('label', {}, spec.label), value, input);
+  if (spec.hint) row.append(el('div', { class: 'hint' }, spec.hint));
+  return row;
+}
