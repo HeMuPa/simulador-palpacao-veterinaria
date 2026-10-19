@@ -8,7 +8,8 @@ import {
 /** Rim: retroperitoneal, preso à parede dorsal (+Y). */
 export function createKidney(grid: GridData, params: TissueParams): SoftBody {
   const topo = buildTopology(grid);
-  return new SoftBody(topo, params, dorsalAnchors(topo, KIDNEY_ANCHOR_FRACTION));
+  // return new SoftBody(topo, params, dorsalAnchors(topo, KIDNEY_ANCHOR_FRACTION));
+  return new SoftBody(topo, params, new Uint8Array());
 }
 
 /** Bexiga: presa pelo colo (abertura do modelo), com pressão interna. */

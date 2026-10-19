@@ -50,7 +50,7 @@ export const DEFAULT_BLADDER: BladderParams = {
 };
 
 /** Fração da altura do rim (lado dorsal) presa à parede do corpo. */
-export const KIDNEY_ANCHOR_FRACTION = 0.2;
+export const KIDNEY_ANCHOR_FRACTION = 0.0;
 /** Raio em torno do colo da bexiga cujos nós ficam presos (m). */
 export const BLADDER_NECK_RADIUS = 0.008;
 /** Volume da bexiga vazia e cheia, como fração do volume do modelo 3D. */

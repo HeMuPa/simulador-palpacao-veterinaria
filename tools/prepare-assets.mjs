@@ -17,7 +17,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SRC = path.join(ROOT, 'referencias', 'normal_feline_anatomy_-_digestive_system.glb');
 const OUT_DIR = path.join(ROOT, 'public', 'assets');
 
-const GRID_SPACING = 0.0035; // m, espaçamento da grade de física (3,5 mm)
+const GRID_SPACING = 0.0020; // m, espaçamento da grade de física (2,0 mm)
 
 // Material de origem -> órgão de saída e alvo de triângulos para exibição
 const ORGANS = {
