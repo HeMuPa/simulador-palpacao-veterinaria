@@ -15,12 +15,16 @@ export interface TissueParams {
   support: number;
 }
 
-/** A bexiga acrescenta enchimento e incompressibilidade da urina. */
+/** A bexiga acrescenta enchimento, força da urina e o corte da uretra. */
 export interface BladderParams extends TissueParams {
-  /** Enchimento, 0 (vazia) a 1 (cheia): muda o volume e a pressão interna. */
+  /** Enchimento, 0 a 1: fração da força máxima da urina. Também escala a rigidez volumétrica (× fullness^1.5). */
   fullness: number;
   /** Rigidez volumétrica da urina, em Pa (pressão por variação relativa de volume). */
   pressure: number;
+  /** Força máxima da urina, em N. A força instantânea é fullness × este valor. */
+  maxUrineForce: number;
+  /** Corte da uretra no Y de repouso (m). Acima disto, sem força da urina nem pressão volumétrica. */
+  urethraY: number;
 }
 
 export function k2From(p: TissueParams, h: number): number {
@@ -47,19 +51,11 @@ export const DEFAULT_BLADDER: BladderParams = {
   support: 3000,
   fullness: 0.7,
   pressure: 60000,
+  maxUrineForce: 2,
+  urethraY: 0.008,
 };
 
 /** Fração da altura do rim (lado dorsal) presa à parede do corpo. */
 export const KIDNEY_ANCHOR_FRACTION = 0.0;
 /** Raio em torno do colo da bexiga cujos nós ficam presos (m). */
 export const BLADDER_NECK_RADIUS = 0.008;
-/** Volume da bexiga vazia e cheia, como fração do volume do modelo 3D. */
-export const BLADDER_EMPTY_SCALE = 0.4;
-export const BLADDER_FULL_SCALE = 1.2;
-/**
- * Multiplicador da rigidez da parede conforme o enchimento: vazia = flácida,
- * cheia = parede esticada e tensa. Rigidez efetiva = K1 · ganho(enchimento).
- */
-export function bladderStiffnessGain(fullness: number): number {
-  return 0.2 + 2.8 * fullness * fullness;
-}

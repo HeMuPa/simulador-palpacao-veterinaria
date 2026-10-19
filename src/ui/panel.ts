@@ -26,6 +26,8 @@ export interface PanelCallbacks {
 const num = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
 const kPa = (v: number) => `${num(v / 1000, v < 10000 ? 2 : 1)} kPa`;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+const newton = (v: number) => `${num(v, 1)} N`;
+const mm = (v: number) => `${num(v * 1000, 1)} mm`;
 
 const TISSUE_SLIDERS: SliderSpec[] = [
   { key: 'k1', label: 'Rigidez (K1)', min: 300, max: 200000, log: true, format: kPa,
@@ -42,9 +44,13 @@ const TISSUE_SLIDERS: SliderSpec[] = [
 
 const BLADDER_SLIDERS: SliderSpec[] = [
   { key: 'fullness', label: 'Enchimento', min: 0, max: 1, step: 0.01, format: pct,
-    hint: 'Vazia: pequena e flácida. Cheia: maior e bem mais firme.' },
+    hint: 'Fração da força máxima da urina. Não muda o tamanho de repouso.' },
   { key: 'pressure', label: 'Pressão da urina', min: 1000, max: 1000000, log: true, format: kPa,
     hint: 'Resistência da urina a ser comprimida (efeito maior com a bexiga cheia).' },
+  { key: 'maxUrineForce', label: 'Força máxima da urina', min: 0, max: 20, step: 0.1, format: newton,
+    hint: 'Força para fora com a bexiga cheia. O enchimento aplica uma fração dela.' },
+  { key: 'urethraY', label: 'Limite da uretra (Y)', min: -0.03, max: 0.03, step: 0.0005, format: mm,
+    hint: 'Nós com Y de repouso acima deste plano não recebem a força da urina nem a pressão volumétrica.' },
 ];
 
 const PROBE_SLIDERS: SliderSpec[] = [

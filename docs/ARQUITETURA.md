@@ -128,9 +128,9 @@ Duas funções puras:
 
 ### 4.3 `src/physics/params.ts`: parâmetros calibráveis
 
-- `TissueParams` (`k1`, `beta`, `epsC`, `damping`, `support`) e `BladderParams` (+ `fullness`, `pressure`).
+- `TissueParams` (`k1`, `beta`, `epsC`, `damping`, `support`) e `BladderParams` (+ `fullness`, `pressure`, `maxUrineForce`, `urethraY`).
 - `beta` é a não linearidade adimensional: K2 = β·K1/(Δlc·h)². Isso torna o controle independente do tamanho da grade.
-- Valores padrão e constantes anatômicas: fração dorsal presa do rim, raio do colo da bexiga e volumes vazia/cheia.
+- Valores padrão e constantes anatômicas: fração dorsal presa do rim e raio do colo da bexiga. `pressure` é a rigidez volumétrica da urina.
 
 ### 4.4 `src/physics/gridTopology.ts`: malha de física
 
@@ -165,7 +165,7 @@ API usada pelo resto do código:
 | `advance(segundos)` | avança um quadro (vários subpassos de `DT = 1/2400 s`); dorme quando parado |
 | `probe` | `{ active, center, radius }`: o dedo, escrito pela palpação |
 | `reaction` | força total do tecido no dedo (N) |
-| `setParams()` / `setPressure()` | aplicar calibração (recalcula massas e amortecimento) |
+| `setParams()` / `setUrine()` | aplicar calibração (recalcula massas e amortecimento; a força constante da urina não entra no mass scaling) |
 | `surfaceDistance()` | distância até a superfície (alinha a profundidade 0 ao toque) |
 | `nodeStrain()` | deformação por nó (mapa de cores) |
 | `reset()`, `wake()` | volta ao repouso / reativa a simulação |
@@ -178,7 +178,7 @@ API usada pelo resto do código:
 
 - `createKidney`: prende os 20% dorsais do rim.
 - `createBladder`: prende os nós perto do colo e liga a pressão.
-- `applyBladderParams`: o enchimento define volume de repouso, ganho de rigidez, fixação e pressão da urina.
+- `applyBladderParams`: o enchimento aplica uma fração da força máxima da urina, para fora, nas faces cujo Y de repouso está até o corte da uretra. A pressão da urina continua sendo a rigidez volumétrica em direção ao volume de repouso, sem escalar a malha. Nós acima do corte não recebem essa força nem essa pressão.
 
 ### 4.8 `src/app/deformableOrgan.ts`: física → Babylon
 
@@ -254,7 +254,7 @@ sequenceDiagram
 | Mudar a rigidez padrão de um órgão | `src/physics/params.ts` (depois `npm run calibrate`) |
 | Mudar a equação da mola | `src/physics/springForce.ts` + `tests/springForce.test.ts` |
 | Mudar onde um órgão é preso | `src/physics/organs.ts` (`dorsalAnchors`, `pointAnchors`) |
-| Mudar como o enchimento afeta a bexiga | `applyBladderParams` em `src/physics/organs.ts` e `bladderStiffnessGain` em `params.ts` |
+| Mudar como o enchimento afeta a bexiga | `applyBladderParams` em `src/physics/organs.ts` e a força para fora com corte em Y em `src/physics/softBody.ts` |
 | Trocar o integrador (ex.: Euler implícito, XPBD) | `step()` e `derive()` em `src/physics/softBody.ts` |
 | Mudar a resolução da física | `GRID_SPACING` em `tools/prepare-assets.mjs` → `npm run assets` |
 | Adicionar um órgão deformável | `tools/prepare-assets.mjs` (voxelizar) → `src/physics/organs.ts` (fábrica) → `src/app/organs.ts` (rótulo/cor) → `src/main.ts` (criar) |
@@ -280,7 +280,7 @@ sequenceDiagram
 | Arquivo | O que garante |
 |---|---|
 | `tests/springForce.test.ts` | eq. 1: zero no repouso, simetria, ramo cúbico, continuidade C¹, ramo linear, monotonia |
-| `tests/physics.test.ts` | malha fechada; incorporação exata; rim parado sem carga; força cresce com a profundidade e com K1; sem explosão nos extremos; bexiga cheia mais firme e maior; enchimento em tempo real estável |
+| `tests/physics.test.ts` | malha fechada; incorporação exata; rim parado sem carga; força cresce com a profundidade e com K1; sem explosão nos extremos; bexiga com repouso fixo, volume crescente sob a força da urina e sem força acima do corte; enchimento em tempo real estável |
 | `tests/calibration.test.ts` | não falha: imprime a tabela força × profundidade (`npm run calibrate`) |
 
 `tests/helpers.ts` simula uma palpação sem navegador: desce o dedo devagar (~20 mm/s) e mede a força de equilíbrio em cada profundidade. É a mesma lógica do app, só que sem mouse.

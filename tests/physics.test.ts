@@ -76,14 +76,46 @@ describe('rim', () => {
 });
 
 describe('bexiga', () => {
-  it('cheia é bem mais rígida e maior que vazia', () => {
+  it('o enchimento não muda as posições de repouso', () => {
     const empty = createBladder(grids.bladder, { ...DEFAULT_BLADDER, fullness: 0 });
     const full = createBladder(grids.bladder, { ...DEFAULT_BLADDER, fullness: 1 });
-    expect(full.volume() / empty.volume()).toBeCloseTo(3, 1);
-    const fe = pressCurve(empty, [6 * MM])[0];
-    const ff = pressCurve(full, [6 * MM])[0];
-    expect(ff / fe).toBeGreaterThan(1.8);
-    expect(allFinite(full) && allFinite(empty)).toBe(true);
+    expect(Array.from(full.xRest)).toEqual(Array.from(empty.xRest));
+    const before = Float64Array.from(empty.xRest);
+    applyBladderParams(empty, { ...DEFAULT_BLADDER, fullness: 1 });
+    for (let i = 0; i < before.length; i++) expect(empty.xRest[i]).toBe(before[i]);
+  });
+
+  it('com a força da urina o volume cresce e a solução fica finita', () => {
+    const body = createBladder(grids.bladder, { ...DEFAULT_BLADDER, fullness: 1 });
+    const v0 = body.volume();
+    for (let s = 0; s < 400; s++) body.step();
+    expect(body.volume()).toBeGreaterThan(v0);
+    expect(allFinite(body)).toBe(true);
+  });
+
+  it('nós acima do corte em Y não recebem a força da urina', () => {
+    const cut = 0.008;
+    const body = createBladder(grids.bladder, {
+      ...DEFAULT_BLADDER,
+      fullness: 1,
+      maxUrineForce: 5,
+      pressure: 0,
+      k1: 0,
+      support: 0,
+      beta: 0,
+      urethraY: cut,
+    });
+    body.step();
+    let above = 0, forced = 0;
+    for (let k = 0; k < body.n; k++) {
+      const mag = Math.hypot(body.f[k * 3], body.f[k * 3 + 1], body.f[k * 3 + 2]);
+      if (body.xRest[k * 3 + 1] > cut) {
+        expect(mag).toBe(0);
+        above++;
+      } else if (mag > 0) forced++;
+    }
+    expect(above).toBeGreaterThan(0);
+    expect(forced).toBeGreaterThan(0);
   });
 
   it('mudar o enchimento em tempo real mantém o corpo estável', () => {

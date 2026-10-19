@@ -1,8 +1,7 @@
 import { buildTopology, type GridData, type Topology } from './gridTopology';
 import { SoftBody } from './softBody';
 import {
-  BLADDER_EMPTY_SCALE, BLADDER_FULL_SCALE, BLADDER_NECK_RADIUS, KIDNEY_ANCHOR_FRACTION,
-  bladderStiffnessGain, type BladderParams, type TissueParams,
+  BLADDER_NECK_RADIUS, type BladderParams, type TissueParams,
 } from './params';
 
 /** Rim: retroperitoneal, preso à parede dorsal (+Y). */
@@ -22,16 +21,14 @@ export function createBladder(grid: GridData, params: BladderParams): SoftBody {
 }
 
 /**
- * Enchimento → volume de repouso, rigidez da parede e pressão da urina.
- * Vazia: pequena e flácida. Cheia: maior, parede tensa e urina quase
- * incompressível, logo bem mais rígida.
+ * Enchimento → fração da força máxima da urina, para fora, só no corpo
+ * (Y de repouso até o corte da uretra). A pressão da urina continua sendo
+ * a rigidez volumétrica em direção ao volume de repouso, sem escalar a malha.
+ * Não chama reset() nem setRestScale(): o repouso fica o do modelo.
  */
 export function applyBladderParams(body: SoftBody, p: BladderParams): void {
-  const gain = bladderStiffnessGain(p.fullness);
-  // a fixação também cresce com o enchimento: cheia, a bexiga fica "presa" entre as vísceras
-  body.params = { ...p, k1: p.k1 * gain, support: p.support * (0.25 + 0.75 * p.fullness) };
-  const scale = BLADDER_EMPTY_SCALE + p.fullness * (BLADDER_FULL_SCALE - BLADDER_EMPTY_SCALE);
-  body.setPressure(scale, p.pressure * p.fullness ** 1.5);
+  body.params = { k1: p.k1, beta: p.beta, epsC: p.epsC, damping: p.damping, support: p.support };
+  body.setUrine(p.pressure * p.fullness ** 1.5, p.fullness * p.maxUrineForce, p.urethraY);
 }
 
 function dorsalAnchors(topo: Topology, fraction: number): Uint8Array {

@@ -1,7 +1,7 @@
 import '@babylonjs/loaders/glTF';
 import {
   ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, ImportMeshAsync,
-  Scene, StandardMaterial, Vector3, type Mesh,
+  Mesh, MeshBuilder, Scene, StandardMaterial, Vector3,
 } from '@babylonjs/core';
 import type { GridData } from './physics/gridTopology';
 import { applyBladderParams, createBladder, createKidney } from './physics/organs';
@@ -87,6 +87,8 @@ async function main(): Promise<void> {
   }
   camera.target = lo.add(hi).scale(0.5);
 
+  const urethraPlane = createUrethraPlane(scene, bodies.bladder, cal.bladder.urethraY);
+
   const palpation = new Palpation(scene, organs);
   const applyProbe = () => {
     palpation.radius = cal.probe.radiusMm / 1000;
@@ -106,7 +108,10 @@ async function main(): Promise<void> {
       const touched = palpation.active?.id;
       if ((changed === 'kidney' && touched?.startsWith('kidney')) || (changed === 'bladder' && touched === 'bladder')) palpation.cancel();
       if (changed === 'kidney') { bodies.kidney_right.setParams(cal.kidney); bodies.kidney_left.setParams(cal.kidney); }
-      if (changed === 'bladder') applyBladderParams(bodies.bladder, cal.bladder);
+      if (changed === 'bladder') {
+        applyBladderParams(bodies.bladder, cal.bladder);
+        urethraPlane.position.y = cal.bladder.urethraY;
+      }
       if (changed === 'probe') applyProbe();
       organs.forEach((o) => o.invalidate());
       saveCalibration(cal);
@@ -154,6 +159,40 @@ async function main(): Promise<void> {
 
   window.addEventListener('resize', () => engine.resize());
   document.getElementById('loading')!.classList.add('hidden');
+}
+
+/**
+ * Plano horizontal no corte da uretra. Física e GLB compartilham o mesmo
+ * referencial (+Y dorsal), então o plano fica em y = urethraY, um pouco maior
+ * que a bexiga em X/Z para o corte aparecer ao lado do órgão.
+ */
+function createUrethraPlane(scene: Scene, bladder: SoftBody, y: number): Mesh {
+  const rest = bladder.xRest;
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let k = 0; k < bladder.n; k++) {
+    const x = rest[k * 3], z = rest[k * 3 + 2];
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (z < minZ) minZ = z;
+    if (z > maxZ) maxZ = z;
+  }
+  const margin = 1.2;
+  const plane = MeshBuilder.CreatePlane('corte-uretra', {
+    width: (maxX - minX) * margin,
+    height: (maxZ - minZ) * margin,
+    sideOrientation: Mesh.DOUBLESIDE,
+  }, scene);
+  plane.rotation.x = Math.PI / 2;
+  plane.position.set((minX + maxX) / 2, y, (minZ + maxZ) / 2);
+  plane.isPickable = false;
+  const mat = new StandardMaterial('corte-uretra-mat', scene);
+  mat.diffuseColor = new Color3(0.35, 0.7, 0.95);
+  mat.emissiveColor = new Color3(0.15, 0.4, 0.65);
+  mat.specularColor = Color3.Black();
+  mat.alpha = 0.35;
+  mat.backFaceCulling = false;
+  plane.material = mat;
+  return plane;
 }
 
 main().catch((err) => {

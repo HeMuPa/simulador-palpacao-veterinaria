@@ -34,7 +34,7 @@ export class SoftBody {
   readonly x: Float64Array;
   readonly v: Float64Array;
   readonly f: Float64Array;
-  /** Repouso atual (muda com o enchimento da bexiga). */
+  /** Posições de repouso. O enchimento da bexiga não as altera. */
   readonly xRest: Float64Array;
   readonly fixed: Uint8Array;
   readonly probe: Probe = { active: false, center: [0, 0, 0], radius: 0.006 };
@@ -55,11 +55,15 @@ export class SoftBody {
   private k2 = 0;
   private quietFrames = 0;
 
-  // Pressão interna (bexiga)
+  // Pressão interna e força da urina (bexiga)
   private readonly usePressure: boolean;
   private pressureStiffness = 0;
   private targetVolume = 0;
   private scale = 1;
+  /** Força total para fora (N) nas faces do corpo. Constante: não entra no mass scaling. */
+  private urineForce = 0;
+  /** Corte no Y de repouso (m). Faces com algum vértice acima ficam de fora. */
+  private urethraY = Infinity;
 
   constructor(topo: Topology, params: TissueParams, fixed: Uint8Array, usePressure = false) {
     this.topo = topo;
@@ -89,11 +93,15 @@ export class SoftBody {
     this.wake();
   }
 
-  /** Bexiga: escala o formato de repouso em torno do centroide e define a pressão. */
-  setPressure(volumeScale: number, pressureStiffness: number): void {
+  /**
+   * Bexiga: rigidez volumétrica (Pa) em direção ao volume de repouso, força total
+   * para fora (N) e corte Y de repouso (m). Não escala a geometria nem chama reset().
+   */
+  setUrine(pressureStiffness: number, force: number, urethraY: number): void {
     this.pressureStiffness = pressureStiffness;
-    if (Math.abs(volumeScale - this.scale) > 1e-9) this.setRestScale(volumeScale);
-    else this.derive();
+    this.urineForce = force;
+    this.urethraY = urethraY;
+    this.derive();
     this.wake();
   }
 
@@ -156,6 +164,7 @@ export class SoftBody {
     if (ks > 0) for (let i = 0; i < f.length; i++) f[i] -= ks * (x[i] - xRest[i]);
 
     if (this.usePressure && this.pressureStiffness > 0) this.addPressure();
+    if (this.usePressure && this.urineForce !== 0) this.addUrineForce();
     this.addProbe();
 
     // Integração: v ← (v + dt·f/m) / (1 + dt·b/m);  x ← x + dt·v
@@ -240,12 +249,50 @@ export class SoftBody {
     }
   }
 
+  /** Face de contorno com os três vértices em Y de repouso ≤ corte da uretra. */
+  private isBodyFace(faceIndex: number): boolean {
+    const faces = this.topo.boundaryFaces;
+    const cut = this.urethraY;
+    const y0 = this.xRest[faces[faceIndex] * 3 + 1];
+    const y1 = this.xRest[faces[faceIndex + 1] * 3 + 1];
+    const y2 = this.xRest[faces[faceIndex + 2] * 3 + 1];
+    return y0 <= cut && y1 <= cut && y2 <= cut;
+  }
+
   private addPressure(): void {
-    // P = kV · (V_alvo − V) / V_alvo, aplicada nas faces de contorno (para fora)
+    // P = kV · (V_alvo − V) / V_alvo, só nas faces do corpo (para fora)
     const P = (this.pressureStiffness * (this.targetVolume - this.volume())) / this.targetVolume;
+    this.addBodyFaceForce(P);
+  }
+
+  /** Força total F para fora: P = F / área do corpo, mesmo repartido de addPressure. */
+  private addUrineForce(): void {
+    const area = this.bodyArea();
+    if (area < 1e-12) return;
+    this.addBodyFaceForce(this.urineForce / area);
+  }
+
+  /** Área atual (m²) das faces do corpo. A deformação não muda quem entra no corte. */
+  private bodyArea(): number {
+    const { x } = this;
+    const faces = this.topo.boundaryFaces;
+    let area = 0;
+    for (let t = 0; t < faces.length; t += 3) {
+      if (!this.isBodyFace(t)) continue;
+      const a = faces[t] * 3, b = faces[t + 1] * 3, c = faces[t + 2] * 3;
+      const ux = x[b] - x[a], uy = x[b + 1] - x[a + 1], uz = x[b + 2] - x[a + 2];
+      const vx = x[c] - x[a], vy = x[c + 1] - x[a + 1], vz = x[c + 2] - x[a + 2];
+      area += 0.5 * Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+    }
+    return area;
+  }
+
+  /** P · área · normal em cada face do corpo, repartido igualmente nos 3 vértices. */
+  private addBodyFaceForce(P: number): void {
     const { x, f } = this;
     const faces = this.topo.boundaryFaces;
     for (let t = 0; t < faces.length; t += 3) {
+      if (!this.isBodyFace(t)) continue;
       const a = faces[t] * 3, b = faces[t + 1] * 3, c = faces[t + 2] * 3;
       const ux = x[b] - x[a], uy = x[b + 1] - x[a + 1], uz = x[b + 2] - x[a + 2];
       const vx = x[c] - x[a], vy = x[c + 1] - x[a + 1], vz = x[c + 2] - x[a + 2];
@@ -358,11 +405,12 @@ export class SoftBody {
     const support = p.support * h;
     const contact = CONTACT_FACTOR * p.k1 * h;
     if (this.usePressure && this.pressureStiffness > 0) {
-      // limite de Gershgorin do termo de pressão (acopla todos os nós da superfície)
+      // limite de Gershgorin do termo de pressão, só nas faces do corpo (abaixo do corte)
       const area = new Float64Array(this.n);
       const faces = this.topo.boundaryFaces, xr = this.xRest;
       let total = 0;
       for (let t = 0; t < faces.length; t += 3) {
+        if (!this.isBodyFace(t)) continue;
         const a = faces[t] * 3, b = faces[t + 1] * 3, c = faces[t + 2] * 3;
         const ux = xr[b] - xr[a], uy = xr[b + 1] - xr[a + 1], uz = xr[b + 2] - xr[a + 2];
         const vx = xr[c] - xr[a], vy = xr[c + 1] - xr[a + 1], vz = xr[c + 2] - xr[a + 2];
