@@ -88,6 +88,7 @@ tests/                     Vitest
   helpers.ts               carrega physics.json e simula uma palpação
 docs/
   ARQUITETURA.md           este documento
+referencias/               material de referência do projeto (ver referencias/README.md)
 mass-spring-integration.md teoria: equações do artigo → modelo 3D (com diagramas)
 execution-plan.md          plano de execução do projeto (fases)
 ```
@@ -110,7 +111,7 @@ execution-plan.md          plano de execução do projeto (fases)
 
 ### 4.1 `tools/prepare-assets.mjs`: do modelo bruto aos assets
 
-Roda uma vez (`npm run assets`) e precisa do GLB original na raiz do projeto.
+Roda uma vez (`npm run assets`) e lê o GLB original em `referencias/`.
 
 1. **Lê o GLB** e agrupa as primitivas **por material**. O GLB original tem 47 meshes sem nome, mas cada órgão tem um material próprio.
 2. **Reorienta** (matriz raiz do Sketchfab), **centraliza** na pele e **converte mm → m**.

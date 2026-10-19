@@ -1,11 +1,7 @@
 node_modules/
 dist/
 
-# Modelo 3D original (grande demais para o git). Baixe do Sketchfab se precisar rodar `npm run assets`;
-# os arquivos já processados estão em public/assets/.
-normal_feline_anatomy_-_digestive_system.glb
-A04_digestive.obj
-A04_digestive.mtl
-
-# Material de referência fora do repositório (artigo com direitos da IEEE, anotações e apresentação do grupo)
-*.pdf
+# O OBJ (236 MB) passa do limite de 100 MB por arquivo do GitHub. É o mesmo modelo
+# do GLB em referencias/; veja referencias/README.md para baixá-lo de novo.
+referencias/A04_digestive.obj
+referencias/A04_digestive.mtl

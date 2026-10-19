@@ -14,7 +14,7 @@ import { Document, NodeIO } from '@gltf-transform/core';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = path.join(ROOT, 'normal_feline_anatomy_-_digestive_system.glb');
+const SRC = path.join(ROOT, 'referencias', 'normal_feline_anatomy_-_digestive_system.glb');
 const OUT_DIR = path.join(ROOT, 'public', 'assets');
 
 const GRID_SPACING = 0.0035; // m, espaçamento da grade de física (3,5 mm)

@@ -18,7 +18,9 @@ Outros comandos:
 | `npm run calibrate` | Mostra a tabela força × profundidade dos parâmetros padrão |
 | `npm run build` | Gera o site estático em `dist/` (publicável em qualquer hospedagem estática) |
 
-Os arquivos processados (`public/assets/cat.glb` e `physics.json`) já estão no repositório. Para regerá-los, baixe o modelo original em formato glTF/GLB no [Sketchfab](https://sketchfab.com/3d-models/normal-feline-anatomy-digestive-system-ab92a2a9d9024447b0ed4c080ad17106), salve na raiz como `normal_feline_anatomy_-_digestive_system.glb` e rode `npm run assets`.
+Os arquivos processados (`public/assets/cat.glb` e `physics.json`) já estão no repositório, então **não é preciso rodar `npm run assets` para usar o simulador**. Ele só serve para regerar os assets a partir do modelo original, que está em `referencias/normal_feline_anatomy_-_digestive_system.glb`.
+
+O material de referência do projeto (artigo, apresentação, anotações e modelos 3D) está em [referencias/](referencias/README.md).
 
 Para entender o código (módulos, fluxo de dados e decisões de arquitetura), veja [docs/ARQUITETURA.md](docs/ARQUITETURA.md).
 
