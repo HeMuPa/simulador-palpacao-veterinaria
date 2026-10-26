@@ -3,13 +3,13 @@ import {
   ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, ImportMeshAsync,
   Mesh, MeshBuilder, Scene, StandardMaterial, Vector3,
 } from '@babylonjs/core';
-import type { GridData } from './physics/gridTopology';
-import { applyBladderParams, createBladder, createKidney } from './physics/organs';
+import { REGION, type GridData } from './physics/gridTopology';
+import { applyBladderParams, applyKidneyParams, createAbdomen } from './physics/organs';
 import type { SoftBody } from './physics/softBody';
 import { DeformableOrgan } from './app/deformableOrgan';
 import { DEFORMABLE_LABELS, ORGAN_GROUPS, type ViewMode } from './app/organs';
 import { Palpation } from './app/palpation';
-import { loadCalibration, saveCalibration, type Calibration } from './app/calibration';
+import { loadCalibration, materialsOf, saveCalibration, type Calibration } from './app/calibration';
 import { Panel } from './ui/panel';
 import { drawForceGraph } from './ui/forceGraph';
 
@@ -40,9 +40,9 @@ async function main(): Promise<void> {
   head.intensity = 0.75;
 
   const base = import.meta.env.BASE_URL;
-  const [, grids] = await Promise.all([
+  const [, grid] = await Promise.all([
     ImportMeshAsync(`${base}assets/cat.glb`, scene),
-    fetch(`${base}assets/physics.json`).then((r) => r.json() as Promise<Record<string, GridData>>),
+    fetch(`${base}assets/physics.json`).then((r) => r.json() as Promise<GridData>),
   ]);
 
   // Materiais por grupo de visualização
@@ -65,31 +65,32 @@ async function main(): Promise<void> {
   };
   ORGAN_GROUPS.forEach((g) => applyViewMode(g.id, g.mode));
 
-  // Física + ligação com os meshes
+  // Física + ligação com os meshes: um corpo, a pele é o alvo do dedo
   let cal: Calibration = loadCalibration();
-  const bodies: Record<string, SoftBody> = {
-    kidney_right: createKidney(grids.kidney_right, cal.kidney),
-    kidney_left: createKidney(grids.kidney_left, cal.kidney),
-    bladder: createBladder(grids.bladder, cal.bladder),
-  };
-  const organs = Object.entries(bodies).map(([id, body]) => {
+  const body = createAbdomen(grid, materialsOf(cal));
+  const deformableIds = ['kidney_right', 'kidney_left', 'bladder', 'skin'] as const;
+  const organs = deformableIds.map((id) => {
     const group = ORGAN_GROUPS.find((g) => g.meshes.includes(id))!;
     const mesh = scene.getMeshByName(id) as Mesh;
-    mesh.isPickable = true;
-    return new DeformableOrgan(id, DEFORMABLE_LABELS[id], mesh, body, group.color, scene);
+    mesh.isPickable = id === 'skin';
+    return new DeformableOrgan(id, DEFORMABLE_LABELS[id], mesh, body, group.color, scene, {
+      nodeCloud: id === 'skin',
+    });
   });
+  const skinOrgan = organs.find((o) => o.id === 'skin')!;
 
-  // Câmera centrada entre rins e bexiga
+  // Câmera centrada entre rins e bexiga (a pele cobre o gato inteiro)
   const lo = new Vector3(Infinity, Infinity, Infinity), hi = new Vector3(-Infinity, -Infinity, -Infinity);
   for (const o of organs) {
+    if (o.id === 'skin') continue;
     const bb = o.mesh.getBoundingInfo().boundingBox;
     lo.minimizeInPlace(bb.minimumWorld); hi.maximizeInPlace(bb.maximumWorld);
   }
   camera.target = lo.add(hi).scale(0.5);
 
-  const urethraPlane = createUrethraPlane(scene, bodies.bladder, cal.bladder.urethraY);
+  const urethraPlane = createUrethraPlane(scene, body, cal.bladder.urethraY);
 
-  const palpation = new Palpation(scene, organs);
+  const palpation = new Palpation(scene, [skinOrgan]);
   const applyProbe = () => {
     palpation.radius = cal.probe.radiusMm / 1000;
     palpation.maxDepth = cal.probe.maxDepthMm / 1000;
@@ -105,18 +106,18 @@ async function main(): Promise<void> {
     },
     onCalibration: (next, changed) => {
       cal = next;
-      const touched = palpation.active?.id;
-      if ((changed === 'kidney' && touched?.startsWith('kidney')) || (changed === 'bladder' && touched === 'bladder')) palpation.cancel();
-      if (changed === 'kidney') { bodies.kidney_right.setParams(cal.kidney); bodies.kidney_left.setParams(cal.kidney); }
+      if (changed === 'kidney') applyKidneyParams(body, cal.kidney);
       if (changed === 'bladder') {
-        applyBladderParams(bodies.bladder, cal.bladder);
+        applyBladderParams(body, cal.bladder);
         urethraPlane.position.y = cal.bladder.urethraY;
       }
-      if (changed === 'probe') applyProbe();
+      if (changed === 'fill') body.setRegionParams('fill', cal.fill);
+      if (changed === 'skin') body.setRegionParams('skin', cal.skin);
+      if (changed === 'probe') { palpation.cancel(); applyProbe(); }
       organs.forEach((o) => o.invalidate());
       saveCalibration(cal);
     },
-    onResetOrgans: () => organs.forEach((o) => { o.body.reset(); o.invalidate(); }),
+    onResetOrgans: () => { body.reset(); organs.forEach((o) => o.invalidate()); },
   });
 
   // HUD
@@ -124,8 +125,8 @@ async function main(): Promise<void> {
   const hudForce = document.getElementById('hud-force-value')!;
   const hudBar = document.getElementById('hud-bar-fill')!;
   const hudDepth = document.getElementById('hud-depth')!;
-  const totalNodes = organs.reduce((s, o) => s + o.body.n, 0);
-  const totalSprings = organs.reduce((s, o) => s + o.body.topo.springA.length, 0);
+  const totalNodes = body.n;
+  const totalSprings = body.topo.springA.length;
   let lastStats = 0;
 
   engine.runRenderLoop(() => {
@@ -133,16 +134,13 @@ async function main(): Promise<void> {
     head.direction.copyFrom(camera.getForwardRay().direction);
 
     palpation.update(dt);
-    let substeps = 0;
-    for (const o of organs) {
-      const steps = o.body.advance(dt);
-      substeps = Math.max(substeps, steps);
-      o.sync(steps > 0);
-    }
+    const substeps = body.advance(dt);
+    const stepped = substeps > 0;
+    for (const o of organs) o.sync(stepped);
     palpation.afterPhysics(dt);
 
     const target = palpation.active ?? palpation.hovered;
-    hudOrgan.textContent = palpation.active ? `Palpando: ${palpation.active.label}` : target ? target.label : 'Passe o mouse sobre um rim ou a bexiga';
+    hudOrgan.textContent = palpation.active ? `Palpando: ${palpation.active.label}` : target ? target.label : 'Passe o mouse sobre o abdômen';
     hudOrgan.classList.toggle('active', !!palpation.active);
     hudForce.textContent = fmt(palpation.force, 2);
     hudBar.style.width = `${Math.min(100, (palpation.force / 4) * 100)}%`;
@@ -166,10 +164,12 @@ async function main(): Promise<void> {
  * referencial (+Y dorsal), então o plano fica em y = urethraY, um pouco maior
  * que a bexiga em X/Z para o corte aparecer ao lado do órgão.
  */
-function createUrethraPlane(scene: Scene, bladder: SoftBody, y: number): Mesh {
-  const rest = bladder.xRest;
+function createUrethraPlane(scene: Scene, body: SoftBody, y: number): Mesh {
+  const rest = body.xRest;
+  const region = body.topo.nodeRegion;
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
-  for (let k = 0; k < bladder.n; k++) {
+  for (let k = 0; k < body.n; k++) {
+    if (region[k] !== REGION.bladder) continue;
     const x = rest[k * 3], z = rest[k * 3 + 2];
     if (x < minX) minX = x;
     if (x > maxX) maxX = x;

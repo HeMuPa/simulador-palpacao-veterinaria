@@ -1,30 +1,96 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { GridData } from '../src/physics/gridTopology';
+import { REGION } from '../src/physics/gridTopology';
+import {
+  DEFAULT_BLADDER, DEFAULT_FILL, DEFAULT_KIDNEY, DEFAULT_SKIN,
+  type AbdomenMaterials,
+} from '../src/physics/params';
 import type { SoftBody } from '../src/physics/softBody';
 
-export function loadGrids(): Record<string, GridData> {
+export function loadGrid(): GridData {
   const file = path.resolve(__dirname, '../public/assets/physics.json');
   return JSON.parse(fs.readFileSync(file, 'utf8'));
 }
 
+export function defaultMaterials(over: Partial<AbdomenMaterials> = {}): AbdomenMaterials {
+  return {
+    kidney: { ...DEFAULT_KIDNEY },
+    bladder: { ...DEFAULT_BLADDER },
+    fill: { ...DEFAULT_FILL },
+    skin: { ...DEFAULT_SKIN },
+    ...over,
+  };
+}
+
+/** Face 2:1: um cubo 4 mm (fill) contra quatro cubos 2 mm (rim). */
+export function hangingFaceGrid(): GridData {
+  return {
+    h0: 0.002,
+    origin: [0, 0, 0],
+    dims: [4, 2, 2],
+    cells: [
+      [0, 0, 0, 1, REGION.fill],
+      [2, 0, 0, 0, REGION.kidney_right],
+      [2, 1, 0, 0, REGION.kidney_right],
+      [2, 0, 1, 0, REGION.kidney_right],
+      [2, 1, 1, 0, REGION.kidney_right],
+    ],
+  };
+}
+
 /**
- * Pressiona o corpo com o dedo, de fora para dentro, pelo lado ventral (−Y):
- * do ponto mais ventral perto do centro do órgão, ao longo de +Y.
+ * Pilha ventral → dorsal: pele 4 mm, fill 4 mm, rim 2 mm.
+ * O dedo em −Y atinge a pele; a força chega ao órgão pelos nós compartilhados.
+ */
+export function skinOrganStackGrid(): GridData {
+  const organs: Array<[number, number, number, number, number]> = [];
+  for (let k = 0; k < 2; k++) for (let j = 4; j < 6; j++) for (let i = 0; i < 2; i++)
+    organs.push([i, j, k, 0, REGION.kidney_left]);
+  return {
+    h0: 0.002,
+    origin: [0, 0, 0],
+    dims: [2, 6, 2],
+    cells: [
+      [0, 0, 0, 1, REGION.skin],
+      [0, 2, 0, 1, REGION.fill],
+      ...organs,
+    ],
+  };
+}
+
+/** Bexiga 2 mm ao lado de fill 4 mm, para isolar pressão/urina. */
+export function bladderFillGrid(): GridData {
+  const bladder: Array<[number, number, number, number, number]> = [];
+  for (let k = 0; k < 2; k++) for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++)
+    bladder.push([i, j, k, 0, REGION.bladder]);
+  return {
+    h0: 0.002,
+    origin: [0, 0, 0],
+    dims: [4, 2, 2],
+    cells: [
+      ...bladder,
+      [2, 0, 0, 1, REGION.fill],
+    ],
+  };
+}
+
+/**
+ * Pressiona o corpo com o dedo, de fora para dentro, pelo lado ventral (−Y).
  * Retorna a força de equilíbrio (N) em cada profundidade (m).
  */
-export function pressCurve(body: SoftBody, depths: number[], radius = 0.006, settleSteps = 1200): number[] {
+export function pressCurve(body: SoftBody, depths: number[], radius = 0.006, settleSteps = 400): number[] {
   const rest = body.xRest;
   const n = body.n;
   const centre = [0, 0, 0];
   for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) centre[c] += rest[k * 3 + c] / n;
-  // nó mais ventral entre os próximos do centro em X e Z
   let yMin = Infinity;
+  const band = Math.max(body.topo.contactH, body.topo.h0) * 2;
   for (let k = 0; k < n; k++) {
     const dx = rest[k * 3] - centre[0], dz = rest[k * 3 + 2] - centre[2];
-    if (Math.hypot(dx, dz) < body.topo.h * 1.5) yMin = Math.min(yMin, rest[k * 3 + 1]);
+    if (Math.hypot(dx, dz) < band) yMin = Math.min(yMin, rest[k * 3 + 1]);
   }
-  const normal = [0, -1, 0]; // normal externa no ponto de contato
+  const normal = [0, -1, 0];
   const forces: number[] = [];
   body.reset();
   body.probe.active = true;
@@ -35,12 +101,11 @@ export function pressCurve(body: SoftBody, depths: number[], radius = 0.006, set
       body.probe.center[c] = surface + normal[c] * (radius - depth);
     }
   };
-  // desce devagar (como um arraste de mouse, ~20 mm/s) e espera acomodar em cada profundidade
   let current = 0;
-  const rampSteps = 120; // passos por 1 mm
+  const rampSteps = 80;
   for (const depth of depths) {
-    const n = Math.max(1, Math.round(((depth - current) / 0.001) * rampSteps));
-    for (let s = 1; s <= n; s++) { place(current + ((depth - current) * s) / n); body.step(); }
+    const steps = Math.max(1, Math.round(((depth - current) / 0.001) * rampSteps));
+    for (let s = 1; s <= steps; s++) { place(current + ((depth - current) * s) / steps); body.step(); }
     current = depth;
     for (let s = 0; s < settleSteps; s++) body.step();
     const r = body.reaction;
@@ -53,4 +118,10 @@ export function pressCurve(body: SoftBody, depths: number[], radius = 0.006, set
 export function allFinite(body: SoftBody): boolean {
   for (const v of body.x) if (!Number.isFinite(v)) return false;
   return true;
+}
+
+export function regionNodes(body: SoftBody, region: number): number[] {
+  const out: number[] = [];
+  for (let k = 0; k < body.n; k++) if (body.topo.nodeRegion[k] === region) out.push(k);
+  return out;
 }

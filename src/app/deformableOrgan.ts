@@ -19,6 +19,7 @@ export class DeformableOrgan {
   private readonly vertexStrain: Float32Array;
   private readonly rightHanded: boolean;
   private readonly nodeCloud: Mesh;
+  private readonly hasNodeCloud: boolean;
   private dirty = true;
   baseColor: Color3;
   showStrain = true;
@@ -30,6 +31,7 @@ export class DeformableOrgan {
     readonly body: SoftBody,
     baseColor: Color3,
     scene: Scene,
+    opts: { nodeCloud?: boolean } = {},
   ) {
     this.baseColor = baseColor;
     const original = mesh.getVerticesData(VertexBuffer.PositionKind)!;
@@ -54,23 +56,27 @@ export class DeformableOrgan {
     mesh.setVerticesData(VertexBuffer.ColorKind, this.colors, true, 4);
     mesh.useVertexColors = true;
 
-    // Nós da física (para depuração/ensino), desenhados como pontos
+    // Nós da física (para depuração/ensino), desenhados como pontos — um só por corpo
+    this.hasNodeCloud = opts.nodeCloud !== false;
     this.nodeCloud = new Mesh(`${id}_nodes`, scene);
-    const cloudData = new VertexData();
-    cloudData.positions = Float32Array.from(body.x);
-    cloudData.indices = Uint32Array.from({ length: body.n }, (_, i) => i);
-    cloudData.applyToMesh(this.nodeCloud, true);
-    const cloudMat = new StandardMaterial(`${id}_nodes_mat`, scene);
-    cloudMat.pointsCloud = true;
-    cloudMat.pointSize = 4;
-    cloudMat.disableLighting = true;
-    cloudMat.emissiveColor = new Color3(0.4, 0.85, 1);
-    this.nodeCloud.material = cloudMat;
+    if (this.hasNodeCloud) {
+      const cloudData = new VertexData();
+      cloudData.positions = Float32Array.from(body.x);
+      cloudData.indices = Uint32Array.from({ length: body.n }, (_, i) => i);
+      cloudData.applyToMesh(this.nodeCloud, true);
+      const cloudMat = new StandardMaterial(`${id}_nodes_mat`, scene);
+      cloudMat.pointsCloud = true;
+      cloudMat.pointSize = 4;
+      cloudMat.disableLighting = true;
+      cloudMat.emissiveColor = new Color3(0.4, 0.85, 1);
+      this.nodeCloud.material = cloudMat;
+    }
     this.nodeCloud.isPickable = false;
     this.nodeCloud.setEnabled(false);
   }
 
   set showNodes(value: boolean) {
+    if (!this.hasNodeCloud) return;
     this.nodeCloud.setEnabled(value);
     this.dirty = true;
   }
@@ -104,7 +110,7 @@ export class DeformableOrgan {
     this.mesh.updateVerticesData(VertexBuffer.ColorKind, colors, false, false);
     this.mesh.refreshBoundingInfo();
 
-    if (this.nodeCloud.isEnabled()) {
+    if (this.hasNodeCloud && this.nodeCloud.isEnabled()) {
       this.nodeCloud.updateVerticesData(VertexBuffer.PositionKind, Float32Array.from(this.body.x), false, false);
       this.nodeCloud.refreshBoundingInfo();
     }

@@ -3,7 +3,8 @@ import {
   defaultCalibration, exportCalibration, importCalibration, type Calibration,
 } from '../app/calibration';
 
-type Target = 'kidney' | 'bladder' | 'probe';
+type Target = 'kidney' | 'bladder' | 'fill' | 'skin' | 'probe';
+type TissueTab = Exclude<Target, 'probe'>;
 
 interface SliderSpec {
   key: string;
@@ -63,7 +64,7 @@ export class Panel {
   readonly graph: HTMLCanvasElement;
   readonly stats: HTMLElement;
   private cal: Calibration;
-  private tissueTab: 'kidney' | 'bladder' = 'kidney';
+  private tissueTab: TissueTab = 'kidney';
   private readonly tissueBody: HTMLElement;
   private readonly probeBody: HTMLElement;
 
@@ -71,7 +72,7 @@ export class Panel {
     this.cal = structuredClone(cal);
     root.innerHTML = `
       <h1>Palpação felina</h1>
-      <div class="subtitle">Rins e bexiga · modelo massa-mola não linear (Basafa et al., 2011)</div>
+      <div class="subtitle">Volume único · pele, preenchimento e órgãos · massa-mola (Basafa et al., 2011)</div>
     `;
 
     // Força × profundidade
@@ -82,8 +83,11 @@ export class Panel {
     // Calibração
     const calSection = section(root, 'Calibração do tecido', true);
     const tabs = el('div', { class: 'tabs' });
-    const tabButtons = (['kidney', 'bladder'] as const).map((t) => {
-      const b = el('button', {}, t === 'kidney' ? 'Rins' : 'Bexiga') as HTMLButtonElement;
+    const tabLabels: Record<TissueTab, string> = {
+      kidney: 'Rins', bladder: 'Bexiga', fill: 'Preenchimento', skin: 'Pele',
+    };
+    const tabButtons = (['kidney', 'bladder', 'fill', 'skin'] as const).map((t) => {
+      const b = el('button', {}, tabLabels[t]) as HTMLButtonElement;
       b.onclick = () => { this.tissueTab = t; tabButtons.forEach((x) => x.classList.toggle('active', x === b)); this.renderTissue(); };
       return b;
     });
@@ -96,7 +100,7 @@ export class Panel {
       if (!file) return;
       try {
         this.setCalibration(await importCalibration(file));
-        (['kidney', 'bladder', 'probe'] as const).forEach((t) => this.cb.onCalibration(this.cal, t));
+        (['kidney', 'bladder', 'fill', 'skin', 'probe'] as const).forEach((t) => this.cb.onCalibration(this.cal, t));
       } catch {
         alert('Não foi possível ler o arquivo de calibração.');
       }
@@ -106,7 +110,7 @@ export class Panel {
     buttons.append(
       button('Restaurar padrão', () => {
         const def = defaultCalibration();
-        if (this.tissueTab === 'kidney') this.cal.kidney = def.kidney; else this.cal.bladder = def.bladder;
+        this.cal[this.tissueTab] = def[this.tissueTab] as never;
         this.renderTissue();
         this.cb.onCalibration(this.cal, this.tissueTab);
       }),
@@ -136,10 +140,10 @@ export class Panel {
       viewSection.append(row);
     }
     viewSection.append(
-      checkbox('Mapa de deformação nos órgãos', true, (v) => this.cb.onToggle('strain', v)),
+      checkbox('Mapa de deformação', true, (v) => this.cb.onToggle('strain', v)),
       checkbox('Transparência correta (mais pesada)', true, (v) => this.cb.onToggle('oit', v)),
       checkbox('Mostrar nós da física', false, (v) => this.cb.onToggle('nodes', v)),
-      el('div', { class: 'buttons' }, button('Reiniciar órgãos', () => this.cb.onResetOrgans())),
+      el('div', { class: 'buttons' }, button('Reiniciar deformação', () => this.cb.onResetOrgans())),
     );
 
     this.stats = el('div', { class: 'stats' });

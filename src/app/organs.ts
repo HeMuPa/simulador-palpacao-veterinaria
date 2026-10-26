@@ -28,4 +28,5 @@ export const DEFORMABLE_LABELS: Record<string, string> = {
   kidney_right: 'Rim direito',
   kidney_left: 'Rim esquerdo',
   bladder: 'Bexiga',
+  skin: 'Pele',
 };

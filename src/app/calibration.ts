@@ -1,10 +1,15 @@
-import { DEFAULT_BLADDER, DEFAULT_KIDNEY, type BladderParams, type TissueParams } from '../physics/params';
+import {
+  DEFAULT_BLADDER, DEFAULT_FILL, DEFAULT_KIDNEY, DEFAULT_SKIN,
+  type AbdomenMaterials, type BladderParams, type TissueParams,
+} from '../physics/params';
 
 /** Tudo o que o painel de calibração controla. É o que vai no JSON exportado. */
 export interface Calibration {
   version: 1;
   kidney: TissueParams;
   bladder: BladderParams;
+  fill: TissueParams;
+  skin: TissueParams;
   probe: { radiusMm: number; maxDepthMm: number };
 }
 
@@ -15,8 +20,14 @@ export function defaultCalibration(): Calibration {
     version: 1,
     kidney: { ...DEFAULT_KIDNEY },
     bladder: { ...DEFAULT_BLADDER },
+    fill: { ...DEFAULT_FILL },
+    skin: { ...DEFAULT_SKIN },
     probe: { radiusMm: 6, maxDepthMm: 10 },
   };
+}
+
+export function materialsOf(cal: Calibration): AbdomenMaterials {
+  return { kidney: cal.kidney, bladder: cal.bladder, fill: cal.fill, skin: cal.skin };
 }
 
 /** Junta um objeto qualquer (de arquivo ou do navegador) com os padrões, ignorando lixo. */
@@ -37,6 +48,8 @@ export function sanitize(raw: unknown): Calibration {
     version: 1,
     kidney: pick(base.kidney, r.kidney),
     bladder: pick(base.bladder, r.bladder),
+    fill: pick(base.fill, r.fill),
+    skin: pick(base.skin, r.skin),
     probe: pick(base.probe, r.probe),
   };
 }

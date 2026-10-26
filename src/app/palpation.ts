@@ -14,8 +14,9 @@ const FORCE_SMOOTHING = 0.06;
 export interface CurvePoint { depthMm: number; forceN: number }
 
 /**
- * Dedo virtual: clicar num órgão deformável fixa o ponto de contato e a normal;
- * arrastar para baixo afunda o dedo ao longo da normal. A força vem da física.
+ * Dedo virtual: clicar na pele do abdômen fixa o ponto de contato e a normal;
+ * arrastar para baixo afunda o dedo ao longo da normal. A força vem da física
+ * (um único corpo; o contato é só nas faces externas).
  */
 export class Palpation {
   hovered: DeformableOrgan | null = null;

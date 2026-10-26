@@ -55,6 +55,31 @@ export const DEFAULT_BLADDER: BladderParams = {
   urethraY: 0.008,
 };
 
+/** Preenchimento grosso do abdômen: mais macio, segura o volume no lugar. */
+export const DEFAULT_FILL: TissueParams = {
+  k1: 1500,
+  beta: 2,
+  epsC: 0.25,
+  damping: 0.1,
+  support: 400,
+};
+
+/** Casca da pele: rigidez na faixa do rim, para o dedo não "atravessar" cubos de 4 mm. */
+export const DEFAULT_SKIN: TissueParams = {
+  k1: 3500,
+  beta: 2,
+  epsC: 0.25,
+  damping: 0.1,
+  support: 250,
+};
+
+export interface AbdomenMaterials {
+  kidney: TissueParams;
+  bladder: BladderParams;
+  fill: TissueParams;
+  skin: TissueParams;
+}
+
 /** Fração da altura do rim (lado dorsal) presa à parede do corpo. */
 export const KIDNEY_ANCHOR_FRACTION = 0.0;
 /** Raio em torno do colo da bexiga cujos nós ficam presos (m). */

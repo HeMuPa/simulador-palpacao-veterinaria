@@ -1,16 +1,17 @@
 import { springForce, springMaxSlope } from './springForce';
-import { k2From, type TissueParams } from './params';
-import type { Topology } from './gridTopology';
+import { k2From, type AbdomenMaterials, type TissueParams } from './params';
+import { REGION, REGIONS, type Topology } from './gridTopology';
 
 /** Passo de tempo fixo da física (s). 40 subpassos por quadro a 60 fps. */
 export const DT = 1 / 2400;
 
 const DENSITY = 1050;         // kg/m³, tecido mole
 const MASS_SAFETY = 1.0;      // m ≥ MASS_SAFETY · K · dt² garante estabilidade (ver derive())
-const CONTACT_FACTOR = 40;    // rigidez de contato do dedo = CONTACT_FACTOR · K1 · h
+const CONTACT_FACTOR = 40;    // rigidez de contato do dedo = CONTACT_FACTOR · K1 · h_pele
 const VOLUME_FACTOR = 4;      // rigidez volumétrica dos tetraedros = VOLUME_FACTOR · K1
 const SLEEP_SPEED = 2e-4;     // m/s: abaixo disso, sem sonda, o corpo "dorme"
 const SLEEP_FRAMES = 30;
+const REGION_PRIORITY = [3, 3, 3, 0, 1]; // órgão > pele > preenchimento
 
 /** Dedo virtual: esfera que empurra os nós (força de penalidade). */
 export interface Probe {
@@ -20,7 +21,8 @@ export interface Probe {
 }
 
 /**
- * Corpo deformável massa-mola (eq. 1 e 2 do artigo).
+ * Corpo deformável massa-mola (eq. 1 e 2 do artigo), com materiais por região e
+ * nós pendurados (escravos) em faces 2:1.
  *
  * Integração: Euler semi-implícito com amortecimento implícito por nó. Para ficar
  * estável com qualquer rigidez escolhida nos controles, a massa de cada nó é
@@ -41,7 +43,9 @@ export class SoftBody {
   /** Força total que o tecido faz no dedo (N, vetor). */
   readonly reaction: [number, number, number] = [0, 0, 0];
 
+  /** Cópia dos parâmetros da pele (contato); use regionParams para o resto. */
   params: TissueParams;
+  readonly regionParams: TissueParams[];
   awake = true;
 
   private readonly restLen: Float64Array;
@@ -52,20 +56,21 @@ export class SoftBody {
   private readonly nodeVolume: Float64Array;
   /** Número de faces de contorno de cada nó (limita a rigidez de contato). */
   private readonly faceCount: Uint8Array;
-  private k2 = 0;
+  private readonly springK1: Float64Array;
+  private readonly springK2: Float64Array;
+  private readonly springEps: Float64Array;
   private quietFrames = 0;
 
   // Pressão interna e força da urina (bexiga)
   private readonly usePressure: boolean;
   private pressureStiffness = 0;
   private targetVolume = 0;
-  private scale = 1;
   /** Força total para fora (N) nas faces do corpo. Constante: não entra no mass scaling. */
   private urineForce = 0;
   /** Corte no Y de repouso (m). Faces com algum vértice acima ficam de fora. */
   private urethraY = Infinity;
 
-  constructor(topo: Topology, params: TissueParams, fixed: Uint8Array, usePressure = false) {
+  constructor(topo: Topology, materials: AbdomenMaterials, fixed: Uint8Array) {
     this.topo = topo;
     this.n = topo.nodeCount;
     this.x = Float64Array.from(topo.rest);
@@ -78,17 +83,44 @@ export class SoftBody {
     this.mass = new Float64Array(this.n);
     this.damp = new Float64Array(this.n);
     this.nodeVolume = new Float64Array(this.n);
-    this.usePressure = usePressure;
-    const tetVolume = topo.h ** 3 / 6;
-    for (const node of topo.tets) this.nodeVolume[node] += tetVolume / 4;
+    this.springK1 = new Float64Array(topo.springA.length);
+    this.springK2 = new Float64Array(topo.springA.length);
+    this.springEps = new Float64Array(topo.springA.length);
+    this.usePressure = topo.bladderFaces.length > 0;
+    this.regionParams = [
+      { ...materials.kidney },
+      { ...materials.kidney },
+      tissueOf(materials.bladder),
+      { ...materials.fill },
+      { ...materials.skin },
+    ];
+    this.params = { ...materials.skin };
+    const tets = topo.tets, rest = topo.rest;
+    for (let t = 0; t < tets.length; t += 4) {
+      const vol = Math.abs(tetVolume(rest, tets[t], tets[t + 1], tets[t + 2], tets[t + 3]));
+      const share = vol / 4;
+      this.nodeVolume[tets[t]] += share;
+      this.nodeVolume[tets[t + 1]] += share;
+      this.nodeVolume[tets[t + 2]] += share;
+      this.nodeVolume[tets[t + 3]] += share;
+    }
     this.faceCount = new Uint8Array(this.n);
     for (const node of topo.boundaryFaces) this.faceCount[node]++;
-    this.params = { ...params };
     this.setRestScale(1);
   }
 
   setParams(params: TissueParams): void {
-    this.params = { ...params };
+    this.setRegionParams('skin', params);
+  }
+
+  setRegionParams(region: (typeof REGIONS)[number] | number, params: TissueParams): void {
+    const id = typeof region === 'number' ? region : REGIONS.indexOf(region);
+    this.regionParams[id] = { ...params };
+    if (id === REGION.kidney_right || id === REGION.kidney_left) {
+      this.regionParams[REGION.kidney_right] = { ...params };
+      this.regionParams[REGION.kidney_left] = { ...params };
+    }
+    if (id === REGION.skin) this.params = { ...params };
     this.derive();
     this.wake();
   }
@@ -117,17 +149,20 @@ export class SoftBody {
     this.quietFrames = 0;
   }
 
-  /** Volume fechado pelas faces de contorno (m³). */
+  /** Volume fechado pelas faces de contorno do abdômen (m³). */
   volume(pos: Float64Array = this.x): number {
-    const faces = this.topo.boundaryFaces;
+    return surfaceVolume(pos, this.topo.boundaryFaces);
+  }
+
+  /** Volume atual dos tetraedros da bexiga (m³). */
+  bladderVolume(pos: Float64Array = this.x): number {
+    const { tets, tetRegion } = this.topo;
     let vol = 0;
-    for (let t = 0; t < faces.length; t += 3) {
-      const a = faces[t] * 3, b = faces[t + 1] * 3, c = faces[t + 2] * 3;
-      vol += pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1])
-        - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c])
-        + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c]);
+    for (let t = 0; t < tetRegion.length; t++) {
+      if (tetRegion[t] !== REGION.bladder) continue;
+      vol += tetVolume(pos, tets[t * 4], tets[t * 4 + 1], tets[t * 4 + 2], tets[t * 4 + 3]);
     }
-    return vol / 6;
+    return vol;
   }
 
   /** Avança um quadro inteiro (vários subpassos). Retorna o número de subpassos executados. */
@@ -141,38 +176,45 @@ export class SoftBody {
 
   /** Um subpasso: forças (eq. 1 + apoio + pressão + dedo) e integração (eq. 2). */
   step(): void {
-    const { x, v, f, xRest, fixed, restLen, mass, damp, params: p } = this;
-    const { springA, springB } = this.topo;
-    const k1 = p.k1, k2 = this.k2, epsC = p.epsC;
+    const { x, v, f, xRest, fixed, restLen, mass, damp } = this;
+    const { springA, springB, isHanging, hanging } = this.topo;
     f.fill(0);
 
-    // Molas: Σ F_ij · (r_i − r_j)/|r_i − r_j|
     for (let s = 0; s < restLen.length; s++) {
       const i = springA[s] * 3, j = springB[s] * 3;
       const dx = x[i] - x[j], dy = x[i + 1] - x[j + 1], dz = x[i + 2] - x[j + 2];
       const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
       if (len < 1e-12) continue;
-      const F = springForce(len - restLen[s], restLen[s], k1, k2, epsC) / len;
+      const F = springForce(len - restLen[s], restLen[s], this.springK1[s], this.springK2[s], this.springEps[s]) / len;
       f[i] -= F * dx; f[i + 1] -= F * dy; f[i + 2] -= F * dz;
       f[j] += F * dx; f[j + 1] += F * dy; f[j + 2] += F * dz;
     }
 
     this.addTetVolume();
 
-    // Fixação: molas fracas até o repouso (ligamentos, mesentério, parede do corpo)
-    const ks = p.support * this.topo.h;
-    if (ks > 0) for (let i = 0; i < f.length; i++) f[i] -= ks * (x[i] - xRest[i]);
+    const nodeH = this.topo.nodeH, nodeRegion = this.topo.nodeRegion;
+    for (let k = 0; k < this.n; k++) {
+      if (isHanging[k]) continue;
+      const ks = this.regionParams[nodeRegion[k]].support * nodeH[k];
+      if (ks <= 0) continue;
+      const o = k * 3;
+      f[o] -= ks * (x[o] - xRest[o]);
+      f[o + 1] -= ks * (x[o + 1] - xRest[o + 1]);
+      f[o + 2] -= ks * (x[o + 2] - xRest[o + 2]);
+    }
 
     if (this.usePressure && this.pressureStiffness > 0) this.addPressure();
     if (this.usePressure && this.urineForce !== 0) this.addUrineForce();
     this.addProbe();
+    this.scatterHangingForces();
 
-    // Integração: v ← (v + dt·f/m) / (1 + dt·b/m);  x ← x + dt·v
     for (let k = 0; k < this.n; k++) {
       const o = k * 3;
-      if (fixed[k]) {
+      if (fixed[k] || isHanging[k]) {
         v[o] = v[o + 1] = v[o + 2] = 0;
-        x[o] = xRest[o]; x[o + 1] = xRest[o + 1]; x[o + 2] = xRest[o + 2];
+        if (fixed[k]) {
+          x[o] = xRest[o]; x[o + 1] = xRest[o + 1]; x[o + 2] = xRest[o + 2];
+        }
         continue;
       }
       const invM = DT / mass[k];
@@ -181,6 +223,18 @@ export class SoftBody {
         v[o + c] = (v[o + c] + f[o + c] * invM) / denom;
         x[o + c] += DT * v[o + c];
       }
+    }
+    for (const h of hanging) {
+      if (fixed[h.node]) continue;
+      let px = 0, py = 0, pz = 0, vx = 0, vy = 0, vz = 0;
+      for (let m = 0; m < h.nMasters; m++) {
+        const o = h.masters[m] * 3, w = h.weights[m];
+        px += w * x[o]; py += w * x[o + 1]; pz += w * x[o + 2];
+        vx += w * v[o]; vy += w * v[o + 1]; vz += w * v[o + 2];
+      }
+      const o = h.node * 3;
+      x[o] = px; x[o + 1] = py; x[o + 2] = pz;
+      v[o] = vx; v[o + 1] = vy; v[o + 2] = vz;
     }
   }
 
@@ -220,23 +274,34 @@ export class SoftBody {
 
   // ------------------------------------------------------------------ interno
 
+  private scatterHangingForces(): void {
+    const { f } = this;
+    const { hanging } = this.topo;
+    for (const h of hanging) {
+      const o = h.node * 3;
+      const fx = f[o], fy = f[o + 1], fz = f[o + 2];
+      f[o] = f[o + 1] = f[o + 2] = 0;
+      for (let m = 0; m < h.nMasters; m++) {
+        const mo = h.masters[m] * 3, w = h.weights[m];
+        f[mo] += w * fx; f[mo + 1] += w * fy; f[mo + 2] += w * fz;
+      }
+    }
+  }
+
   /**
-   * Preservação de volume por tetraedro: E = ½·kv·(V − V0)²/V0. Não está no artigo,
-   * mas é o complemento usual de malhas massa-mola de tecido: impede que nós
-   * atravessem o tetraedro sob compressão (o que derruba a força) e deixa o
-   * tecido quase incompressível. kv acompanha K1, então a calibração continua
-   * sendo feita por um único controle de rigidez.
+   * Preservação de volume por tetraedro: E = ½·kv·(V − V0)²/V0. kv acompanha o K1
+   * da região do tetraedro.
    */
   private addTetVolume(): void {
     const { x, f, tetRest } = this;
     const tets = this.topo.tets;
-    const kv = VOLUME_FACTOR * this.params.k1;
+    const tetRegion = this.topo.tetRegion;
     for (let t = 0; t < tetRest.length; t++) {
+      const kv = VOLUME_FACTOR * this.regionParams[tetRegion[t]].k1;
       const i0 = tets[t * 4] * 3, i1 = tets[t * 4 + 1] * 3, i2 = tets[t * 4 + 2] * 3, i3 = tets[t * 4 + 3] * 3;
       const ax = x[i1] - x[i0], ay = x[i1 + 1] - x[i0 + 1], az = x[i1 + 2] - x[i0 + 2];
       const bx = x[i2] - x[i0], by = x[i2 + 1] - x[i0 + 1], bz = x[i2 + 2] - x[i0 + 2];
       const cx = x[i3] - x[i0], cy = x[i3 + 1] - x[i0 + 1], cz = x[i3 + 2] - x[i0 + 2];
-      // gradientes de 6V em relação a x1, x2, x3 (x0 = −soma)
       const g1x = by * cz - bz * cy, g1y = bz * cx - bx * cz, g1z = bx * cy - by * cx;
       const g2x = cy * az - cz * ay, g2y = cz * ax - cx * az, g2z = cx * ay - cy * ax;
       const g3x = ay * bz - az * by, g3y = az * bx - ax * bz, g3z = ax * by - ay * bx;
@@ -249,9 +314,9 @@ export class SoftBody {
     }
   }
 
-  /** Face de contorno com os três vértices em Y de repouso ≤ corte da uretra. */
+  /** Face da bexiga com os três vértices em Y de repouso ≤ corte da uretra. */
   private isBodyFace(faceIndex: number): boolean {
-    const faces = this.topo.boundaryFaces;
+    const faces = this.topo.bladderFaces;
     const cut = this.urethraY;
     const y0 = this.xRest[faces[faceIndex] * 3 + 1];
     const y1 = this.xRest[faces[faceIndex + 1] * 3 + 1];
@@ -260,8 +325,7 @@ export class SoftBody {
   }
 
   private addPressure(): void {
-    // P = kV · (V_alvo − V) / V_alvo, só nas faces do corpo (para fora)
-    const P = (this.pressureStiffness * (this.targetVolume - this.volume())) / this.targetVolume;
+    const P = (this.pressureStiffness * (this.targetVolume - this.bladderVolume())) / this.targetVolume;
     this.addBodyFaceForce(P);
   }
 
@@ -272,10 +336,9 @@ export class SoftBody {
     this.addBodyFaceForce(this.urineForce / area);
   }
 
-  /** Área atual (m²) das faces do corpo. A deformação não muda quem entra no corte. */
   private bodyArea(): number {
     const { x } = this;
-    const faces = this.topo.boundaryFaces;
+    const faces = this.topo.bladderFaces;
     let area = 0;
     for (let t = 0; t < faces.length; t += 3) {
       if (!this.isBodyFace(t)) continue;
@@ -287,16 +350,14 @@ export class SoftBody {
     return area;
   }
 
-  /** P · área · normal em cada face do corpo, repartido igualmente nos 3 vértices. */
   private addBodyFaceForce(P: number): void {
     const { x, f } = this;
-    const faces = this.topo.boundaryFaces;
+    const faces = this.topo.bladderFaces;
     for (let t = 0; t < faces.length; t += 3) {
       if (!this.isBodyFace(t)) continue;
       const a = faces[t] * 3, b = faces[t + 1] * 3, c = faces[t + 2] * 3;
       const ux = x[b] - x[a], uy = x[b + 1] - x[a + 1], uz = x[b + 2] - x[a + 2];
       const vx = x[c] - x[a], vy = x[c + 1] - x[a + 1], vz = x[c + 2] - x[a + 2];
-      // força por vértice = P · (área · normal) / 3 = P · (u × v) / 6
       const s = P / 6;
       const fx = s * (uy * vz - uz * vy), fy = s * (uz * vx - ux * vz), fz = s * (ux * vy - uy * vx);
       for (const o of [a, b, c]) { f[o] += fx; f[o + 1] += fy; f[o + 2] += fz; }
@@ -304,10 +365,8 @@ export class SoftBody {
   }
 
   /**
-   * Contato do dedo com a superfície: para cada face de contorno, o ponto mais
-   * próximo do centro da esfera; se estiver dentro do raio, uma força de
-   * penalidade k·(r − d) empurra a face para fora, repartida entre os 3 vértices
-   * pelos pesos baricêntricos. A soma, com sinal trocado, é a força no dedo.
+   * Contato do dedo só nas faces externas do volume (pele). Penalidade k·(r − d)
+   * repartida pelos pesos baricêntricos; a soma com sinal trocado é a força no dedo.
    */
   private addProbe(): void {
     const r = this.reaction;
@@ -317,14 +376,14 @@ export class SoftBody {
     const faces = this.topo.boundaryFaces;
     const [cx, cy, cz] = this.probe.center;
     const radius = this.probe.radius;
-    const kc = CONTACT_FACTOR * this.params.k1 * this.topo.h;
+    const h = this.topo.contactH;
+    const kc = CONTACT_FACTOR * this.regionParams[REGION.skin].k1 * h;
     const w = [0, 0, 0];
+    const cull = (radius + 2 * this.topo.maxH) ** 2;
     for (let t = 0; t < faces.length; t += 3) {
       const a = faces[t] * 3, b = faces[t + 1] * 3, c = faces[t + 2] * 3;
-      // descarte rápido: vértice a longe demais
       const ex = x[a] - cx, ey = x[a + 1] - cy, ez = x[a + 2] - cz;
-      if (ex * ex + ey * ey + ez * ez > (radius + 2 * this.topo.h) ** 2) continue;
-      // só empurra se o dedo está do lado de fora da face (contato unilateral)
+      if (ex * ex + ey * ey + ez * ez > cull) continue;
       const ux = x[b] - x[a], uy = x[b + 1] - x[a + 1], uz = x[b + 2] - x[a + 2];
       const vx = x[c] - x[a], vy = x[c + 1] - x[a + 1], vz = x[c + 2] - x[a + 2];
       const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
@@ -347,7 +406,6 @@ export class SoftBody {
   }
 
   private setRestScale(scale: number): void {
-    this.scale = scale;
     const rest = this.topo.rest;
     const centroid = [0, 0, 0];
     for (let k = 0; k < this.n; k++) for (let c = 0; c < 3; c++) centroid[c] += rest[k * 3 + c] / this.n;
@@ -360,37 +418,29 @@ export class SoftBody {
     }
     const tets = this.topo.tets, xr = this.xRest;
     for (let t = 0; t < this.tetRest.length; t++) {
-      const i0 = tets[t * 4] * 3, i1 = tets[t * 4 + 1] * 3, i2 = tets[t * 4 + 2] * 3, i3 = tets[t * 4 + 3] * 3;
-      const ax = xr[i1] - xr[i0], ay = xr[i1 + 1] - xr[i0 + 1], az = xr[i1 + 2] - xr[i0 + 2];
-      const bx = xr[i2] - xr[i0], by = xr[i2 + 1] - xr[i0 + 1], bz = xr[i2 + 2] - xr[i0 + 2];
-      const cx = xr[i3] - xr[i0], cy = xr[i3 + 1] - xr[i0 + 1], cz = xr[i3 + 2] - xr[i0 + 2];
-      this.tetRest[t] = (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+      this.tetRest[t] = tetVolume(xr, tets[t * 4], tets[t * 4 + 1], tets[t * 4 + 2], tets[t * 4 + 3]);
     }
-    this.targetVolume = this.volume(this.xRest);
+    this.targetVolume = this.bladderVolume(this.xRest);
     this.derive();
     this.reset();
   }
 
   /**
-   * Massas e amortecimento a partir da rigidez atual. Para cada nó, K é um limite
-   * superior da rigidez que ele sente (molas no trecho linear + apoio + contato +
-   * pressão). Com m ≥ K·dt², o Euler semi-implícito não diverge.
+   * Massas e amortecimento a partir da rigidez atual, por região. Nós pendurados
+   * espalham a rigidez para os mestres (não são graus de liberdade).
    */
   private derive(): void {
-    const p = this.params;
-    const h = this.topo.h;
-    this.k2 = k2From(p, h);
+    this.refreshSpringMaterials();
     const K = new Float64Array(this.n);
-    const { springA, springB } = this.topo;
+    const { springA, springB, hanging, isHanging } = this.topo;
     for (let s = 0; s < this.restLen.length; s++) {
-      const slope = springMaxSlope(this.restLen[s], p.k1, this.k2, p.epsC);
+      const slope = springMaxSlope(this.restLen[s], this.springK1[s], this.springK2[s], this.springEps[s]);
       K[springA[s]] += slope;
       K[springB[s]] += slope;
     }
-    // limite de Gershgorin da preservação de volume, por tetraedro
-    const kv = VOLUME_FACTOR * p.k1;
-    const tets = this.topo.tets, xr = this.xRest;
+    const tets = this.topo.tets, xr = this.xRest, tetRegion = this.topo.tetRegion;
     for (let t = 0; t < this.tetRest.length; t++) {
+      const kv = VOLUME_FACTOR * this.regionParams[tetRegion[t]].k1;
       const idx = [tets[t * 4], tets[t * 4 + 1], tets[t * 4 + 2], tets[t * 4 + 3]];
       const g = idx.map((_, k) => {
         const [a, b, c] = idx.filter((__, j) => j !== k).map((n) => n * 3);
@@ -402,12 +452,9 @@ export class SoftBody {
       const scale = kv / Math.abs(this.tetRest[t]);
       for (let k = 0; k < 4; k++) K[idx[k]] += scale * g[k] * sum;
     }
-    const support = p.support * h;
-    const contact = CONTACT_FACTOR * p.k1 * h;
-    if (this.usePressure && this.pressureStiffness > 0) {
-      // limite de Gershgorin do termo de pressão, só nas faces do corpo (abaixo do corte)
+    if (this.usePressure && this.pressureStiffness > 0 && this.targetVolume > 0) {
       const area = new Float64Array(this.n);
-      const faces = this.topo.boundaryFaces, xr = this.xRest;
+      const faces = this.topo.bladderFaces;
       let total = 0;
       for (let t = 0; t < faces.length; t += 3) {
         if (!this.isBodyFace(t)) continue;
@@ -418,14 +465,39 @@ export class SoftBody {
         area[faces[t]] += A; area[faces[t + 1]] += A; area[faces[t + 2]] += A;
         total += 3 * A;
       }
-      const g = this.pressureStiffness / this.targetVolume;
-      for (let k = 0; k < this.n; k++) K[k] += g * area[k] * total;
+      const gP = this.pressureStiffness / this.targetVolume;
+      for (let k = 0; k < this.n; k++) K[k] += gP * area[k] * total;
     }
+    for (const h of hanging) {
+      const kh = K[h.node];
+      if (kh === 0) continue;
+      for (let m = 0; m < h.nMasters; m++) K[h.masters[m]] += h.weights[m] * kh;
+      K[h.node] = 0;
+    }
+    const contact = CONTACT_FACTOR * this.regionParams[REGION.skin].k1 * this.topo.contactH;
+    const nodeH = this.topo.nodeH, nodeRegion = this.topo.nodeRegion;
     for (let k = 0; k < this.n; k++) {
+      if (isHanging[k]) { this.mass[k] = 1; this.damp[k] = 0; continue; }
+      const support = this.regionParams[nodeRegion[k]].support * nodeH[k];
       const kk = K[k] + support + contact * this.faceCount[k];
+      const p = this.regionParams[nodeRegion[k]];
       const m = Math.max(DENSITY * this.nodeVolume[k], MASS_SAFETY * kk * DT * DT);
       this.mass[k] = m;
       this.damp[k] = 2 * p.damping * Math.sqrt(kk * m);
+    }
+  }
+
+  private refreshSpringMaterials(): void {
+    const { springA, springB, nodeRegion, nodeH } = this.topo;
+    for (let s = 0; s < springA.length; s++) {
+      const a = springA[s], b = springB[s];
+      const ra = nodeRegion[a], rb = nodeRegion[b];
+      const region = REGION_PRIORITY[ra] >= REGION_PRIORITY[rb] ? ra : rb;
+      const p = this.regionParams[region];
+      const h = Math.min(nodeH[a], nodeH[b]);
+      this.springK1[s] = p.k1;
+      this.springK2[s] = k2From(p, h);
+      this.springEps[s] = p.epsC;
     }
   }
 
@@ -440,6 +512,29 @@ export class SoftBody {
       if (++this.quietFrames >= SLEEP_FRAMES) this.awake = false;
     } else this.quietFrames = 0;
   }
+}
+
+function tissueOf(p: TissueParams): TissueParams {
+  return { k1: p.k1, beta: p.beta, epsC: p.epsC, damping: p.damping, support: p.support };
+}
+
+function tetVolume(pos: Float64Array, n0: number, n1: number, n2: number, n3: number): number {
+  const i0 = n0 * 3, i1 = n1 * 3, i2 = n2 * 3, i3 = n3 * 3;
+  const ax = pos[i1] - pos[i0], ay = pos[i1 + 1] - pos[i0 + 1], az = pos[i1 + 2] - pos[i0 + 2];
+  const bx = pos[i2] - pos[i0], by = pos[i2 + 1] - pos[i0 + 1], bz = pos[i2 + 2] - pos[i0 + 2];
+  const cx = pos[i3] - pos[i0], cy = pos[i3 + 1] - pos[i0 + 1], cz = pos[i3 + 2] - pos[i0 + 2];
+  return (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
+}
+
+function surfaceVolume(pos: Float64Array, faces: Uint32Array): number {
+  let vol = 0;
+  for (let t = 0; t < faces.length; t += 3) {
+    const a = faces[t] * 3, b = faces[t + 1] * 3, c = faces[t + 2] * 3;
+    vol += pos[a] * (pos[b + 1] * pos[c + 2] - pos[b + 2] * pos[c + 1])
+      - pos[a + 1] * (pos[b] * pos[c + 2] - pos[b + 2] * pos[c])
+      + pos[a + 2] * (pos[b] * pos[c + 1] - pos[b + 1] * pos[c]);
+  }
+  return vol / 6;
 }
 
 /**
