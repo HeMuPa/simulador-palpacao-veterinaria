@@ -10,7 +10,7 @@ export interface Calibration {
   bladder: BladderParams;
   fill: TissueParams;
   skin: TissueParams;
-  probe: { radiusMm: number; maxDepthMm: number };
+  probe: { radiusMm: number; maxDepthMm: number; activationRadiusMm: number; activationHeightMm: number };
 }
 
 const STORAGE_KEY = 'palpacao-felina.calibracao.v1';
@@ -22,7 +22,7 @@ export function defaultCalibration(): Calibration {
     bladder: { ...DEFAULT_BLADDER },
     fill: { ...DEFAULT_FILL },
     skin: { ...DEFAULT_SKIN },
-    probe: { radiusMm: 6, maxDepthMm: 10 },
+    probe: { radiusMm: 6, maxDepthMm: 10, activationRadiusMm: 40, activationHeightMm: 50 },
   };
 }
 

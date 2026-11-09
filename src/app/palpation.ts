@@ -131,6 +131,9 @@ export class Palpation {
     probe.radius = this.radius;
     const c = this.contact.add(this.forceDir.scale(this.radius - this.depth));
     probe.center[0] = c.x; probe.center[1] = c.y; probe.center[2] = c.z;
+    probe.axis[0] = -this.forceDir.x;
+    probe.axis[1] = -this.forceDir.y;
+    probe.axis[2] = -this.forceDir.z;
     this.placeProbeMesh(organ, c, 0.55);
     if (this.mode === 'aiming') this.syncArrow(organ);
     else this.arrow.setEnabled(false);

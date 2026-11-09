@@ -58,6 +58,10 @@ const PROBE_SLIDERS: SliderSpec[] = [
   { key: 'radiusMm', label: 'Raio do dedo', min: 3, max: 10, step: 0.5, format: (v) => `${num(v, 1)} mm` },
   { key: 'maxDepthMm', label: 'Profundidade máxima', min: 2, max: 15, step: 0.5, format: (v) => `${num(v, 1)} mm`,
     hint: 'Limite de quanto o dedo afunda (cerca de 30% da espessura do órgão é seguro).' },
+  { key: 'activationRadiusMm', label: 'Raio do cilindro', min: 0, max: 80, step: 1, format: (v) => `${num(v, 0)} mm`,
+    hint: 'Raio da base do cilindro de nós ativos (azul-claro), centrado no dedo. 0 = volume inteiro.' },
+  { key: 'activationHeightMm', label: 'Altura do cilindro', min: 0, max: 120, step: 1, format: (v) => `${num(v, 0)} mm`,
+    hint: 'Comprimento do cilindro para dentro do tecido, na direção da força. O resto fica congelado (laranja). 0 = volume inteiro.' },
 ];
 
 export class Panel {

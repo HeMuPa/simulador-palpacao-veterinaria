@@ -94,6 +94,8 @@ async function main(): Promise<void> {
   const applyProbe = () => {
     palpation.radius = cal.probe.radiusMm / 1000;
     palpation.maxDepth = cal.probe.maxDepthMm / 1000;
+    body.activationRadius = (cal.probe.activationRadiusMm ?? 40) / 1000;
+    body.activationHeight = (cal.probe.activationHeightMm ?? 50) / 1000;
   };
   applyProbe();
 
@@ -154,7 +156,7 @@ async function main(): Promise<void> {
     const now = performance.now();
     if (now - lastStats > 500) {
       lastStats = now;
-      panel.stats.textContent = `Física: ${totalNodes} nós, ${totalSprings} molas · ${substeps} subpassos/quadro · ${engine.getFps().toFixed(0)} fps`;
+      panel.stats.textContent = `Física: ${body.activeCount}/${totalNodes} nós, ${totalSprings} molas · ${substeps} subpassos/quadro · ${engine.getFps().toFixed(0)} fps`;
     }
     scene.render();
   });
