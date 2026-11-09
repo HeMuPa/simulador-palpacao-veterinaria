@@ -1,12 +1,13 @@
 import '@babylonjs/loaders/glTF';
 import {
   ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, ImportMeshAsync,
-  Mesh, MeshBuilder, Scene, StandardMaterial, Vector3,
+  Mesh, MeshBuilder, Scene, StandardMaterial, Vector3, type PBRMaterial, type Texture,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
 import { applyBladderParams, applyKidneyParams, createAbdomen } from './physics/organs';
 import type { SoftBody } from './physics/softBody';
 import { DeformableOrgan } from './app/deformableOrgan';
+import { CatBody } from './app/catBody';
 import { DEFORMABLE_LABELS, ORGAN_GROUPS, type ViewMode } from './app/organs';
 import { Palpation } from './app/palpation';
 import { loadCalibration, materialsOf, saveCalibration, type Calibration } from './app/calibration';
@@ -14,6 +15,16 @@ import { Panel } from './ui/panel';
 import { drawForceGraph } from './ui/forceGraph';
 
 const fmt = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+/** O GLB do gato vem com material PBR; sem mapa de ambiente ele fica escuro, então vira Standard. */
+function toStandard(src: PBRMaterial, name: string, scene: Scene, specular: number): StandardMaterial {
+  const m = new StandardMaterial(name, scene);
+  m.diffuseTexture = src.albedoTexture as Texture | null;
+  if (src.bumpTexture) m.bumpTexture = src.bumpTexture;
+  m.specularColor = new Color3(specular, specular, specular);
+  m.specularPower = 24;
+  return m;
+}
 
 async function main(): Promise<void> {
   const canvas = document.getElementById('render') as HTMLCanvasElement;
@@ -40,28 +51,48 @@ async function main(): Promise<void> {
   head.intensity = 0.75;
 
   const base = import.meta.env.BASE_URL;
-  const [, grid] = await Promise.all([
+  const [, , grid] = await Promise.all([
     ImportMeshAsync(`${base}assets/cat.glb`, scene),
+    ImportMeshAsync(`${base}assets/cat-body.glb`, scene),
     fetch(`${base}assets/physics.json`).then((r) => r.json() as Promise<GridData>),
   ]);
 
   // Materiais por grupo de visualização
-  const materials = new Map<string, StandardMaterial>();
+  // Gato (só visual): encapa a pele do modelo de órgãos e acompanha a deformação dela
+  const catMesh = scene.getMeshByName('cat_body') as Mesh;
+  const catEyes = scene.getMeshByName('cat_eyes') as Mesh;
+  const furMat = toStandard(catMesh.material as PBRMaterial, 'pelagem', scene, 0.06);
+  const eyeMat = toStandard(catEyes.material as PBRMaterial, 'olhos', scene, 0.9);
+  eyeMat.specularPower = 96;
+  catMesh.material = furMat;
+  catEyes.material = eyeMat;
+  catMesh.isPickable = catEyes.isPickable = false; // o dedo continua apertando a pele
+
+  const materials = new Map<string, StandardMaterial[]>();
   const meshesOf = new Map<string, Mesh[]>();
   for (const g of ORGAN_GROUPS) {
+    if (g.id === 'cat') {
+      materials.set(g.id, [furMat, eyeMat]);
+      meshesOf.set(g.id, [catMesh, catEyes]);
+      continue;
+    }
     const mat = new StandardMaterial(`mat_${g.id}`, scene);
     const deformable = g.meshes.some((m) => m in DEFORMABLE_LABELS);
     mat.diffuseColor = deformable ? Color3.White() : g.color; // deformáveis usam cor por vértice
     mat.specularColor = new Color3(0.12, 0.12, 0.12);
-    materials.set(g.id, mat);
+    materials.set(g.id, [mat]);
     const meshes = g.meshes.map((name) => scene.getMeshByName(name) as Mesh).filter(Boolean);
     meshes.forEach((m) => { m.material = mat; m.isPickable = false; });
     meshesOf.set(g.id, meshes);
   }
   const applyViewMode = (groupId: string, mode: ViewMode) => {
     const g = ORGAN_GROUPS.find((x) => x.id === groupId)!;
-    materials.get(groupId)!.alpha = mode === 'translucido' ? g.alpha : 1;
-    for (const m of meshesOf.get(groupId)!) m.setEnabled(mode !== 'oculto');
+    for (const mat of materials.get(groupId)!) mat.alpha = mode === 'translucido' ? g.alpha : 1;
+    for (const m of meshesOf.get(groupId)!) {
+      // oculta, a pele continua habilitada (e clicável): só fica invisível dentro do gato
+      if (groupId === 'skin') m.visibility = mode === 'oculto' ? 0 : 1;
+      else m.setEnabled(mode !== 'oculto');
+    }
   };
   ORGAN_GROUPS.forEach((g) => applyViewMode(g.id, g.mode));
 
@@ -78,6 +109,7 @@ async function main(): Promise<void> {
     });
   });
   const skinOrgan = organs.find((o) => o.id === 'skin')!;
+  const cat = new CatBody(catMesh, skinOrgan.mesh);
 
   // Câmera centrada entre rins e bexiga (a pele cobre o gato inteiro)
   const lo = new Vector3(Infinity, Infinity, Infinity), hi = new Vector3(-Infinity, -Infinity, -Infinity);
@@ -137,6 +169,7 @@ async function main(): Promise<void> {
     const substeps = body.advance(dt);
     const stepped = substeps > 0;
     for (const o of organs) o.sync(stepped);
+    if (stepped) cat.sync(body.probe);
     palpation.afterPhysics(dt);
 
     const target = palpation.active ?? palpation.hovered;

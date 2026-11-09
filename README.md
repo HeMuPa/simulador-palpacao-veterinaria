@@ -14,6 +14,7 @@ Outros comandos:
 | Comando | O que faz |
 |---|---|
 | `npm run assets` | Regera `public/assets/` a partir do modelo do Sketchfab (só se o modelo mudar; veja abaixo) |
+| `npm run assets:cat` | Regera o corpo do gato (`public/assets/cat-body.glb`), que encapa a pele; rode depois de `npm run assets` |
 | `npm test` | Testes da equação da mola, da malha e da estabilidade da física |
 | `npm run calibrate` | Mostra a tabela força × profundidade dos parâmetros padrão |
 | `npm run build` | Gera o site estático em `dist/` (publicável em qualquer hospedagem estática) |
@@ -90,4 +91,5 @@ tests/                     testes (Vitest)
 ## Créditos
 
 - Modelo 3D: [Normal Feline Anatomy – Digestive System](https://sketchfab.com/3d-models/normal-feline-anatomy-digestive-system-ab92a2a9d9024447b0ed4c080ad17106), por Pixelbeaker, licença CC BY 4.0 (simplificado para este projeto).
+- Gato: [3d modelling my cat: Fripouille](https://sketchfab.com/3d-models/3d-modelling-my-cat-fripouille-0ab14bf98e754f8d90fe1bf1c84ca66c), por guillaume bolis, licença CC BY 4.0 (realinhado, subdividido, tronco ajustado à pele do modelo de órgãos, olhos reposicionados). Só visual: acompanha a deformação da pele (`src/app/catBody.ts`).
 - Modelo de tecido: E. Basafa, S. Sefati, A. M. Okamura, “Assessing the Quality of Force Feedback in Soft Tissue Simulation”, IEEE EMBS, 2011.

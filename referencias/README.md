@@ -9,6 +9,7 @@ Material usado para definir e construir o simulador. Nada aqui é necessário pa
 | `links.pdf` | Links de referência | Livro de anatomia veterinária de Guelph ([abdômen](https://books.lib.uoguelph.ca/vetm3430/chapter/abdomen/)) e o modelo 3D no Sketchfab |
 | `Assessing_the_quality_of_force_feedback_in_soft_tissue_simulation.pdf` | E. Basafa, S. Sefati, A. M. Okamura, *Assessing the Quality of Force Feedback in Soft Tissue Simulation*, IEEE EMBS 2011 | Modelo de tecido: mola não linear bifásica (eq. 1), equação de movimento (eq. 2), curva força × deslocamento do rim usada na calibração |
 | `normal_feline_anatomy_-_digestive_system.glb` | Modelo 3D original, *Normal Feline Anatomy – Digestive System*, por Pixelbeaker (CC BY 4.0) | Entrada do `npm run assets`, que gera `public/assets/cat.glb` e `physics.json` |
+| `3d_modelling_my_cat_fripouille.glb` | Corpo do gato, *3d modelling my cat: Fripouille*, por guillaume bolis (CC BY 4.0) | Entrada do `npm run assets:cat`, que gera `public/assets/cat-body.glb` |
 | `A04_digestive.obj` + `.mtl` | O mesmo modelo em formato OBJ | Não usado pelo código. **Não está no GitHub** (236 MB, acima do limite de 100 MB por arquivo) |
 
 ## Direitos e uso

@@ -14,9 +14,11 @@ export interface OrganGroup {
 }
 
 export const ORGAN_GROUPS: OrganGroup[] = [
+  { id: 'cat', label: 'Gato', meshes: ['cat_body', 'cat_eyes'], color: Color3.FromHexString('#b5653a'), mode: 'opaco', alpha: 0.3 },
   { id: 'kidneys', label: 'Rins', meshes: ['kidney_right', 'kidney_left'], color: Color3.FromHexString('#9b3b34'), mode: 'opaco', alpha: 0.45 },
   { id: 'bladder', label: 'Bexiga', meshes: ['bladder'], color: Color3.FromHexString('#d9bf5f'), mode: 'opaco', alpha: 0.45 },
-  { id: 'skin', label: 'Pele', meshes: ['skin'], color: Color3.FromHexString('#d8b49c'), mode: 'translucido', alpha: 0.1 },
+  // a pele é a superfície da física (o dedo aperta nela); o gato a encapa, então fica invisível
+  { id: 'skin', label: 'Pele', meshes: ['skin'], color: Color3.FromHexString('#d8b49c'), mode: 'oculto', alpha: 0.1 },
   { id: 'liver', label: 'Fígado', meshes: ['liver'], color: Color3.FromHexString('#6b2424'), mode: 'translucido', alpha: 0.25 },
   { id: 'stomach', label: 'Estômago', meshes: ['stomach'], color: Color3.FromHexString('#c98d7c'), mode: 'translucido', alpha: 0.25 },
   { id: 'intestines', label: 'Intestinos', meshes: ['intestines'], color: Color3.FromHexString('#c7a17c'), mode: 'translucido', alpha: 0.22 },
