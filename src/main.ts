@@ -140,8 +140,12 @@ async function main(): Promise<void> {
     palpation.afterPhysics(dt);
 
     const target = palpation.active ?? palpation.hovered;
-    hudOrgan.textContent = palpation.active ? `Palpando: ${palpation.active.label}` : target ? target.label : 'Passe o mouse sobre o abdômen';
-    hudOrgan.classList.toggle('active', !!palpation.active);
+    hudOrgan.textContent = palpation.mode === 'pressing' && palpation.active
+      ? `Palpando: ${palpation.active.label}`
+      : palpation.mode === 'aiming' && palpation.active
+        ? `Direção: ${palpation.active.label}`
+        : target ? target.label : 'Passe o mouse sobre o abdômen';
+    hudOrgan.classList.toggle('active', palpation.mode !== 'idle');
     hudForce.textContent = fmt(palpation.force, 2);
     hudBar.style.width = `${Math.min(100, (palpation.force / 4) * 100)}%`;
     hudDepth.textContent = `Profundidade: ${fmt(palpation.depth * 1000, 1)} mm`;
