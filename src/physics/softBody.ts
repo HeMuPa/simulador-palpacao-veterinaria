@@ -64,6 +64,15 @@ export class SoftBody {
   readonly active: Uint8Array;
   /** Quantos nós estão ativos (n se não houver recorte). */
   activeCount: number;
+  /**
+   * Caixa de atualização em coordenadas de repouso (m). Nós fora ficam na
+   * pose de bind; intersecta o cilindro de ativação quando ele está ligado.
+   */
+  readonly clipMin = [-Infinity, -Infinity, -Infinity] as [number, number, number];
+  readonly clipMax = [Infinity, Infinity, Infinity] as [number, number, number];
+  clipEnabled = false;
+  /** 1 = o nó de repouso está dentro da caixa. */
+  readonly inBox: Uint8Array;
 
   private readonly restLen: Float64Array;
   /** Volume de repouso de cada tetraedro (todos orientados com volume > 0). */
@@ -119,6 +128,7 @@ export class SoftBody {
     this.springK2 = new Float64Array(topo.springA.length);
     this.springEps = new Float64Array(topo.springA.length);
     this.active = new Uint8Array(this.n).fill(1);
+    this.inBox = new Uint8Array(this.n).fill(1);
     this.activeCount = this.n;
     this.restHash = new RestHash(topo.rest, Math.max(topo.maxH * 2, topo.h0 * 4));
     this.islandSprings = new Uint32Array(topo.springA.length);
@@ -172,6 +182,55 @@ export class SoftBody {
     this.urethraY = urethraY;
     this.derive();
     this.wake();
+  }
+
+  /**
+   * Recorta a simulação (e o mesh) à caixa AABB de repouso. Nós fora voltam
+   * à pose de bind. min/max por eixo podem vir trocados; a caixa é ordenada.
+   */
+  setClipBox(min: readonly [number, number, number], max: readonly [number, number, number]): void {
+    for (let c = 0; c < 3; c++) {
+      this.clipMin[c] = Math.min(min[c], max[c]);
+      this.clipMax[c] = Math.max(min[c], max[c]);
+    }
+    const rest = this.xRest, x = this.x, v = this.v;
+    let inside = 0;
+    for (let k = 0; k < this.n; k++) {
+      const o = k * 3;
+      const ok = rest[o] >= this.clipMin[0] && rest[o] <= this.clipMax[0]
+        && rest[o + 1] >= this.clipMin[1] && rest[o + 1] <= this.clipMax[1]
+        && rest[o + 2] >= this.clipMin[2] && rest[o + 2] <= this.clipMax[2];
+      this.inBox[k] = ok ? 1 : 0;
+      if (ok) { inside++; continue; }
+      x[o] = rest[o]; x[o + 1] = rest[o + 1]; x[o + 2] = rest[o + 2];
+      v[o] = v[o + 1] = v[o + 2] = 0;
+    }
+    this.clipEnabled = inside < this.n;
+    this.wake();
+    if (this.activationRadius <= 0 || this.activationHeight <= 0) {
+      this.activateAll();
+      return;
+    }
+    if (this.allActive) this.activateAll();
+    else this.dropOutsideClip();
+  }
+
+  /** Remove da ilha os nós que saíram da caixa, sem acordar o volume. */
+  private dropOutsideClip(): void {
+    if (!this.clipEnabled) return;
+    const { active, inBox } = this;
+    for (let k = 0; k < this.n; k++) if (!inBox[k]) active[k] = 0;
+    let n = 0;
+    let bladder = false;
+    const nodeRegion = this.topo.nodeRegion;
+    for (let k = 0; k < this.n; k++) if (active[k]) {
+      n++;
+      if (nodeRegion[k] === REGION.bladder) bladder = true;
+    }
+    this.activeCount = n;
+    this.allActive = n >= this.n;
+    this.bladderActive = bladder || this.allActive;
+    this.rebuildIsland();
   }
 
   reset(): void {
@@ -246,9 +305,10 @@ export class SoftBody {
 
     for (let k = 0; k < this.n; k++) {
       const o = k * 3;
-      if (fixed[k] || isHanging[k] || (!allActive && !active[k])) {
+      const pinned = fixed[k] || (this.clipEnabled && !this.inBox[k]);
+      if (pinned || isHanging[k] || (!allActive && !active[k])) {
         v[o] = v[o + 1] = v[o + 2] = 0;
-        if (fixed[k]) {
+        if (pinned) {
           x[o] = xRest[o]; x[o + 1] = xRest[o + 1]; x[o + 2] = xRest[o + 2];
         }
         continue;
@@ -261,7 +321,7 @@ export class SoftBody {
       }
     }
     for (const h of hanging) {
-      if (fixed[h.node]) continue;
+      if (fixed[h.node] || (this.clipEnabled && !this.inBox[h.node])) continue;
       if (!allActive) {
         let live = active[h.node];
         if (!live) for (let m = 0; m < h.nMasters; m++) if (active[h.masters[m]]) { live = 1; break; }
@@ -328,10 +388,24 @@ export class SoftBody {
   }
 
   private activateAll(): void {
-    this.active.fill(1);
-    this.activeCount = this.n;
-    this.allActive = true;
-    this.bladderActive = true;
+    if (!this.clipEnabled) {
+      this.active.fill(1);
+      this.activeCount = this.n;
+      this.allActive = true;
+      this.bladderActive = true;
+    } else {
+      this.active.set(this.inBox);
+      let n = 0;
+      const nodeRegion = this.topo.nodeRegion;
+      let bladder = false;
+      for (let k = 0; k < this.n; k++) if (this.active[k]) {
+        n++;
+        if (nodeRegion[k] === REGION.bladder) bladder = true;
+      }
+      this.activeCount = n;
+      this.allActive = n >= this.n;
+      this.bladderActive = bladder || this.allActive;
+    }
     this.lastProbeCx = NaN;
     this.rebuildIsland();
   }
@@ -364,9 +438,16 @@ export class SoftBody {
     this.lastProbeAx = ax; this.lastProbeAy = ay; this.lastProbeAz = az;
     this.active.fill(0);
     this.restHash.queryCylinder(cx, cy, cz, ax, ay, az, R, H, this.topo.rest, this.active);
+    if (this.clipEnabled) {
+      const { active, inBox } = this;
+      for (let k = 0; k < this.n; k++) if (!inBox[k]) active[k] = 0;
+    }
     for (const h of this.topo.hanging) {
+      if (this.clipEnabled && !this.inBox[h.node]) continue;
       if (this.active[h.node]) {
-        for (let m = 0; m < h.nMasters; m++) this.active[h.masters[m]] = 1;
+        for (let m = 0; m < h.nMasters; m++) {
+          if (!this.clipEnabled || this.inBox[h.masters[m]]) this.active[h.masters[m]] = 1;
+        }
       } else {
         for (let m = 0; m < h.nMasters; m++) if (this.active[h.masters[m]]) { this.active[h.node] = 1; break; }
       }

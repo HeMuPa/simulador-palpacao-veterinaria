@@ -1,4 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { NodeIO } from '@gltf-transform/core';
 import { buildTopology, REGION } from '../src/physics/gridTopology';
 import { Embedding } from '../src/physics/embedding';
 import { applyBladderParams, createAbdomen } from '../src/physics/organs';
@@ -10,8 +13,8 @@ import {
 } from './helpers';
 
 const MM = 0.001;
-const TODAY_NODES = 8700;
-const TODAY_SPRINGS = 52000;
+const TODAY_NODES = 2000;
+const TODAY_SPRINGS = 12000;
 
 describe('malha mista', () => {
   it('gera nós, molas, tetraedros e superfície fechada no volume unificado', () => {
@@ -63,6 +66,135 @@ describe('malha mista', () => {
     const out = new Float32Array(pts.length);
     emb.apply(topo.rest, out);
     for (let i = 0; i < pts.length; i++) expect(out[i]).toBeCloseTo(pts[i], 5);
+  });
+
+  it('incorpora pontos a até um passo da célula ativa e congela os distantes', () => {
+    const topo = buildTopology(loadGrid());
+    const nx = topo.dims[0], ny = topo.dims[1];
+    let a = 0, bestJ = Infinity;
+    for (let t = 0; t < topo.activeCells.length; t++) {
+      const j = Math.floor(topo.activeCells[t] / nx) % ny;
+      if (j < bestJ) { bestJ = j; a = t; }
+    }
+    const cell = topo.activeCells[a];
+    const s = 1 << topo.cellLevel[a];
+    const i = cell % nx, j = Math.floor(cell / nx) % ny, k = Math.floor(cell / (nx * ny));
+    const cx = topo.origin[0] + (i + 0.5 * s) * topo.h0;
+    const yLo = topo.origin[1] + j * topo.h0;
+    const cz = topo.origin[2] + (k + 0.5 * s) * topo.h0;
+    const near = [cx, yLo - 0.4 * topo.h0, cz];
+    const far = [cx, yLo - 5 * topo.h0, cz];
+    const pts = Float32Array.from([...near, ...far]);
+    const emb = new Embedding(topo, pts);
+    expect(emb.nodes[0]).toBeGreaterThanOrEqual(0);
+    expect(emb.nodes[4]).toBe(-1);
+    const out = new Float32Array(pts.length);
+    emb.apply(topo.rest, out);
+    expect(out[3]).toBeCloseTo(far[0], 5);
+    expect(out[4]).toBeCloseTo(far[1], 5);
+    expect(out[5]).toBeCloseTo(far[2], 5);
+  });
+});
+
+describe('ancoras do tronco', () => {
+  it('prende nós na rampa de X e patas baixas quando wrap está no grid', () => {
+    const grid = skinOrganStackGrid();
+    grid.wrap = { full: [0.001, 0.003], ramp: 0.001, legY: -1 };
+    const body = createAbdomen(grid, defaultMaterials());
+    const [x0, x1] = grid.wrap.full;
+    let rim = 0, free = 0;
+    for (let k = 0; k < body.n; k++) {
+      const x = body.xRest[k * 3];
+      if (x < x0 || x > x1) {
+        expect(body.fixed[k]).toBe(1);
+        rim++;
+      } else if (!body.fixed[k]) free++;
+    }
+    expect(rim).toBeGreaterThan(0);
+    expect(free).toBeGreaterThan(0);
+  });
+
+  it('nós da rampa não se mexem com a sonda', () => {
+    const grid = loadGrid();
+    expect(grid.wrap).toBeDefined();
+    const body = createAbdomen(grid, defaultMaterials());
+    const rim = [];
+    const [x0, x1] = grid.wrap!.full;
+    for (let k = 0; k < body.n; k++) {
+      const x = body.xRest[k * 3];
+      if (body.fixed[k] && (x < x0 || x > x1)) rim.push(k);
+    }
+    expect(rim.length).toBeGreaterThan(0);
+    pressCurve(body, [4 * MM], 0.006, 80);
+    for (const k of rim) {
+      expect(body.x[k * 3]).toBeCloseTo(body.xRest[k * 3], 12);
+      expect(body.x[k * 3 + 1]).toBeCloseTo(body.xRest[k * 3 + 1], 12);
+      expect(body.x[k * 3 + 2]).toBeCloseTo(body.xRest[k * 3 + 2], 12);
+    }
+  });
+});
+
+describe('gato e órgãos no mesmo volume', () => {
+  it('vértices do tronco do gato incorporam; cabeça fica na pose de bind', async () => {
+    const file = path.resolve(__dirname, '../public/assets/cat-body.glb');
+    expect(fs.existsSync(file)).toBe(true);
+    const doc = await new NodeIO().read(file);
+    const mesh = doc.getRoot().listMeshes().find((m) => m.getName() === 'cat_body');
+    expect(mesh).toBeTruthy();
+    const pos = mesh!.listPrimitives()[0].getAttribute('POSITION')!.getArray()!;
+    const topo = buildTopology(loadGrid());
+    const wrap = loadGrid().wrap!;
+    const samples: number[] = [];
+    const tags: Array<'trunk' | 'head'> = [];
+    for (let v = 0; v < pos.length / 3; v += Math.max(1, Math.floor(pos.length / 3 / 400))) {
+      const x = pos[v * 3], y = pos[v * 3 + 1];
+      if (x >= wrap.full[0] && x <= wrap.full[1] && y > wrap.legY) {
+        if (tags.filter((t) => t === 'trunk').length < 40) { samples.push(x, y, pos[v * 3 + 2]); tags.push('trunk'); }
+      } else if (x < wrap.full[0] - wrap.ramp) {
+        if (tags.filter((t) => t === 'head').length < 20) { samples.push(x, y, pos[v * 3 + 2]); tags.push('head'); }
+      }
+    }
+    expect(tags.filter((t) => t === 'trunk').length).toBeGreaterThan(10);
+    expect(tags.filter((t) => t === 'head').length).toBeGreaterThan(5);
+    const pts = Float32Array.from(samples);
+    const emb = new Embedding(topo, pts);
+    let trunkEmb = 0, headBind = 0;
+    for (let i = 0; i < tags.length; i++) {
+      if (tags[i] === 'trunk' && emb.nodes[i * 4] >= 0) trunkEmb++;
+      if (tags[i] === 'head' && emb.nodes[i * 4] < 0) headBind++;
+    }
+    expect(trunkEmb).toBeGreaterThan(tags.filter((t) => t === 'trunk').length * 0.5);
+    expect(headBind).toBeGreaterThan(tags.filter((t) => t === 'head').length * 0.5);
+  });
+
+  it('sonda ventral no volume unificado move pele e órgão', () => {
+    const body = createAbdomen(loadGrid(), defaultMaterials({
+      kidney: { ...DEFAULT_KIDNEY, support: 50 },
+      fill: { ...defaultMaterials().fill, support: 50 },
+      skin: { ...defaultMaterials().skin, support: 50 },
+    }));
+    body.activationRadius = 0;
+    body.activationHeight = 0;
+    const skin = regionNodes(body, REGION.skin);
+    const organ = regionNodes(body, REGION.kidney_left);
+    const skinRest = skin.map((k) => [body.x[k * 3], body.x[k * 3 + 1], body.x[k * 3 + 2]]);
+    const organRest = organ.map((k) => [body.x[k * 3], body.x[k * 3 + 1], body.x[k * 3 + 2]]);
+    pressCurve(body, [5 * MM], 0.006, 200);
+    const move = (nodes: number[], rest: number[][]) => {
+      let max = 0;
+      for (let i = 0; i < nodes.length; i++) {
+        const k = nodes[i];
+        max = Math.max(max, Math.hypot(
+          body.x[k * 3] - rest[i][0],
+          body.x[k * 3 + 1] - rest[i][1],
+          body.x[k * 3 + 2] - rest[i][2],
+        ));
+      }
+      return max;
+    };
+    expect(move(skin, skinRest)).toBeGreaterThan(1e-4);
+    expect(move(organ, organRest)).toBeGreaterThan(5e-5);
+    expect(allFinite(body)).toBe(true);
   });
 });
 
@@ -239,5 +371,75 @@ describe('bexiga', () => {
     for (let s = 0; s < 400; s++) body.step();
     expect(body.bladderVolume()).toBeGreaterThan(v0);
     expect(allFinite(body)).toBe(true);
+  });
+});
+
+describe('caixa de atualização', () => {
+  it('nós fora da caixa voltam ao repouso e não entram na ilha', () => {
+    const body = createAbdomen(skinOrganStackGrid(), defaultMaterials());
+    body.activationRadius = 0;
+    body.activationHeight = 0;
+    for (let k = 0; k < body.n; k++) body.x[k * 3] += 0.002;
+    let mid = 0;
+    for (let k = 0; k < body.n; k++) mid += body.xRest[k * 3];
+    mid /= body.n;
+    body.setClipBox([mid, -1, -1], [10, 10, 10]);
+    body.step();
+    let inside = 0, outside = 0;
+    for (let k = 0; k < body.n; k++) {
+      const o = k * 3;
+      if (body.xRest[o] < mid) {
+        expect(body.active[k]).toBe(0);
+        expect(body.x[o]).toBeCloseTo(body.xRest[o], 12);
+        outside++;
+      } else {
+        expect(body.active[k]).toBe(1);
+        inside++;
+      }
+    }
+    expect(inside).toBeGreaterThan(0);
+    expect(outside).toBeGreaterThan(0);
+    expect(body.activeCount).toBe(inside);
+  });
+
+  it('vértices com bind fora da caixa ficam na pose de bind', () => {
+    const topo = buildTopology(loadGrid());
+    const nx = topo.dims[0], ny = topo.dims[1];
+    const sample = (a: number) => {
+      const cell = topo.activeCells[a];
+      const s = 1 << topo.cellLevel[a];
+      const i = cell % nx, j = Math.floor(cell / nx) % ny, k = Math.floor(cell / (nx * ny));
+      return [
+        topo.origin[0] + (i + 0.3 * s) * topo.h0,
+        topo.origin[1] + (j + 0.2 * s) * topo.h0,
+        topo.origin[2] + (k + 0.4 * s) * topo.h0,
+      ];
+    };
+    const p0 = sample(0);
+    let p1 = sample(topo.activeCells.length - 1);
+    let best = 0;
+    for (let a = 1; a < topo.activeCells.length; a += Math.max(1, Math.floor(topo.activeCells.length / 80))) {
+      const p = sample(a);
+      const d = Math.hypot(p[0] - p0[0], p[1] - p0[1], p[2] - p0[2]);
+      if (d > best) { best = d; p1 = p; }
+    }
+    expect(best).toBeGreaterThan(3 * topo.h0);
+    const pts = Float32Array.from([...p0, ...p1]);
+    const emb = new Embedding(topo, pts);
+    expect(emb.nodes[0]).toBeGreaterThanOrEqual(0);
+    expect(emb.nodes[4]).toBeGreaterThanOrEqual(0);
+    const deformed = Float64Array.from(topo.rest);
+    for (let i = 0; i < deformed.length; i++) deformed[i] += 0.01;
+    const out = new Float32Array(pts.length);
+    const pad = topo.h0;
+    const clip = {
+      min: [p0[0] - pad, p0[1] - pad, p0[2] - pad] as [number, number, number],
+      max: [p0[0] + pad, p0[1] + pad, p0[2] + pad] as [number, number, number],
+    };
+    emb.apply(deformed, out, clip);
+    expect(out[0]).not.toBeCloseTo(pts[0], 3);
+    expect(out[3]).toBeCloseTo(pts[3], 5);
+    expect(out[4]).toBeCloseTo(pts[4], 5);
+    expect(out[5]).toBeCloseTo(pts[5], 5);
   });
 });

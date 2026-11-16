@@ -6,6 +6,8 @@ import type { SoftBody } from '../physics/softBody';
 const STRAIN_FULL_SCALE = 0.25;
 const NODE_ACTIVE = [0.4, 0.85, 1] as const;
 const NODE_FROZEN = [0.92, 0.48, 0.22] as const;
+/** Fora da caixa de atualização: visíveis, mas fora da zona simulada. */
+const NODE_OUTSIDE = [0.12, 0.22, 0.55] as const;
 
 /**
  * Liga um corpo de física a um mesh do Babylon: a cada quadro em que a física
@@ -100,7 +102,10 @@ export class DeformableOrgan {
     if (physicsStepped || this.dirty) {
       this.dirty = false;
       const { positions, normals, colors } = this;
-      this.embedding.apply(this.body.x, positions);
+      const clip = this.body.clipEnabled
+        ? { min: this.body.clipMin, max: this.body.clipMax }
+        : undefined;
+      this.embedding.apply(this.body.x, positions, clip);
       this.mesh.updateVerticesData(VertexBuffer.PositionKind, positions, false, false);
       VertexData.ComputeNormals(positions, this.indices, normals, { useRightHandedSystem: this.rightHanded });
       this.mesh.updateVerticesData(VertexBuffer.NormalKind, normals, false, false);
@@ -108,7 +113,7 @@ export class DeformableOrgan {
       const base = this.baseColor;
       if (this.showStrain) {
         this.body.nodeStrain(this.nodeStrain);
-        this.embedding.interpolate(this.nodeStrain, this.vertexStrain);
+        this.embedding.interpolate(this.nodeStrain, this.vertexStrain, clip);
       }
       for (let v = 0; v < this.vertexStrain.length; v++) {
         const t = this.showStrain ? Math.min(1, Math.max(0, this.vertexStrain[v] / STRAIN_FULL_SCALE)) : 0;
@@ -128,10 +133,10 @@ export class DeformableOrgan {
   }
 
   private paintNodeCloud(): void {
-    const { active } = this.body;
+    const { active, inBox, clipEnabled } = this.body;
     const col = this.nodeColors;
     for (let k = 0; k < this.body.n; k++) {
-      const c = active[k] ? NODE_ACTIVE : NODE_FROZEN;
+      const c = clipEnabled && !inBox[k] ? NODE_OUTSIDE : active[k] ? NODE_ACTIVE : NODE_FROZEN;
       col[k * 4] = c[0]; col[k * 4 + 1] = c[1]; col[k * 4 + 2] = c[2]; col[k * 4 + 3] = 1;
     }
   }

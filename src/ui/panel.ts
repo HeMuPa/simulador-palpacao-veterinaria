@@ -1,10 +1,11 @@
 import type { OrganGroup, ViewMode } from '../app/organs';
 import {
-  defaultCalibration, exportCalibration, importCalibration, type Calibration,
+  defaultCalibration, exportCalibration, fullUpdateBox, importCalibration, resolveUpdateBox,
+  type Calibration, type UpdateBox,
 } from '../app/calibration';
 
-type Target = 'kidney' | 'bladder' | 'fill' | 'skin' | 'probe';
-type TissueTab = Exclude<Target, 'probe'>;
+type Target = 'kidney' | 'bladder' | 'fill' | 'skin' | 'probe' | 'bounds';
+type TissueTab = Exclude<Target, 'probe' | 'bounds'>;
 
 interface SliderSpec {
   key: string;
@@ -19,9 +20,14 @@ interface SliderSpec {
 
 export interface PanelCallbacks {
   onViewMode(groupId: string, mode: ViewMode): void;
-  onToggle(name: 'oit' | 'strain' | 'nodes', value: boolean): void;
+  onToggle(name: 'oit' | 'strain' | 'nodes' | 'clipPlanes', value: boolean): void;
   onCalibration(cal: Calibration, changed: Target): void;
   onResetOrgans(): void;
+}
+
+export interface ClipRange {
+  lo: [number, number, number];
+  hi: [number, number, number];
 }
 
 const num = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -71,9 +77,19 @@ export class Panel {
   private tissueTab: TissueTab = 'kidney';
   private readonly tissueBody: HTMLElement;
   private readonly probeBody: HTMLElement;
+  private readonly boundsBody: HTMLElement;
+  private readonly clipRange: ClipRange;
 
-  constructor(root: HTMLElement, groups: OrganGroup[], cal: Calibration, private readonly cb: PanelCallbacks) {
+  constructor(
+    root: HTMLElement,
+    groups: OrganGroup[],
+    cal: Calibration,
+    private readonly cb: PanelCallbacks,
+    clipRange: ClipRange,
+  ) {
+    this.clipRange = clipRange;
     this.cal = structuredClone(cal);
+    this.cal.bounds = resolveUpdateBox(this.cal.bounds, clipRange.lo, clipRange.hi);
     root.innerHTML = `
       <h1>Palpação felina</h1>
       <div class="subtitle">Volume único · pele, preenchimento e órgãos · massa-mola (Basafa et al., 2011)</div>
@@ -104,7 +120,7 @@ export class Panel {
       if (!file) return;
       try {
         this.setCalibration(await importCalibration(file));
-        (['kidney', 'bladder', 'fill', 'skin', 'probe'] as const).forEach((t) => this.cb.onCalibration(this.cal, t));
+        (['kidney', 'bladder', 'fill', 'skin', 'probe', 'bounds'] as const).forEach((t) => this.cb.onCalibration(this.cal, t));
       } catch {
         alert('Não foi possível ler o arquivo de calibração.');
       }
@@ -129,6 +145,17 @@ export class Panel {
     this.probeBody = el('div', { class: 'section-body' });
     probeSection.append(this.probeBody);
 
+    // Caixa de atualização do mesh (6 planos)
+    const boundsSection = section(root, 'Região de atualização', false);
+    this.boundsBody = el('div', { class: 'section-body' });
+    const boundsButtons = el('div', { class: 'buttons' });
+    boundsButtons.append(button('Volume inteiro', () => {
+      this.cal.bounds = fullUpdateBox(this.clipRange.lo, this.clipRange.hi);
+      this.renderBounds();
+      this.cb.onCalibration(this.cal, 'bounds');
+    }));
+    boundsSection.append(this.boundsBody, boundsButtons);
+
     // Visualização
     const viewSection = section(root, 'Visualização', false);
     for (const g of groups) {
@@ -147,6 +174,7 @@ export class Panel {
       checkbox('Mapa de deformação', true, (v) => this.cb.onToggle('strain', v)),
       checkbox('Transparência correta (mais pesada)', true, (v) => this.cb.onToggle('oit', v)),
       checkbox('Mostrar nós da física', false, (v) => this.cb.onToggle('nodes', v)),
+      checkbox('Mostrar planos da região', false, (v) => this.cb.onToggle('clipPlanes', v)),
       el('div', { class: 'buttons' }, button('Reiniciar deformação', () => this.cb.onResetOrgans())),
     );
 
@@ -160,13 +188,16 @@ export class Panel {
 
     this.renderTissue();
     this.renderProbe();
+    this.renderBounds();
   }
 
   /** Substitui a calibração exibida (após importar). */
   setCalibration(cal: Calibration): void {
     this.cal = structuredClone(cal);
+    this.cal.bounds = resolveUpdateBox(this.cal.bounds, this.clipRange.lo, this.clipRange.hi);
     this.renderTissue();
     this.renderProbe();
+    this.renderBounds();
   }
 
   private renderTissue(): void {
@@ -177,6 +208,22 @@ export class Panel {
 
   private renderProbe(): void {
     this.probeBody.replaceChildren(...PROBE_SLIDERS.map((s) => slider(s, this.cal.probe as unknown as Record<string, number>, () => this.cb.onCalibration(this.cal, 'probe'))));
+  }
+
+  private renderBounds(): void {
+    const [x0, y0, z0] = this.clipRange.lo;
+    const [x1, y1, z1] = this.clipRange.hi;
+    const specs: SliderSpec[] = [
+      { key: 'minX', label: 'Mínimo X', min: x0, max: x1, step: 0.0005, format: mm },
+      { key: 'maxX', label: 'Máximo X', min: x0, max: x1, step: 0.0005, format: mm },
+      { key: 'minY', label: 'Mínimo Y', min: y0, max: y1, step: 0.0005, format: mm },
+      { key: 'maxY', label: 'Máximo Y', min: y0, max: y1, step: 0.0005, format: mm },
+      { key: 'minZ', label: 'Mínimo Z', min: z0, max: z1, step: 0.0005, format: mm },
+      { key: 'maxZ', label: 'Máximo Z', min: z0, max: z1, step: 0.0005, format: mm,
+        hint: 'Vértices e nós com posição de repouso fora desta caixa ficam na pose de bind. Na nuvem de nós, esses pontos aparecem em azul-escuro (não somem).' },
+    ];
+    const box = this.cal.bounds as UpdateBox;
+    this.boundsBody.replaceChildren(...specs.map((s) => slider(s, box as unknown as Record<string, number>, () => this.cb.onCalibration(this.cal, 'bounds'))));
   }
 }
 

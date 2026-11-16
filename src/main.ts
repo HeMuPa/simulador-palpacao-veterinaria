@@ -1,19 +1,34 @@
 import '@babylonjs/loaders/glTF';
 import {
-  ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, ImportMeshAsync,
-  Mesh, MeshBuilder, Scene, StandardMaterial, Vector3,
+  ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, ImportMeshAsync,
+  LinesMesh, Mesh, MeshBuilder, Scene, StandardMaterial, Vector3, type PBRMaterial, type Texture,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
 import { applyBladderParams, applyKidneyParams, createAbdomen } from './physics/organs';
 import type { SoftBody } from './physics/softBody';
 import { DeformableOrgan } from './app/deformableOrgan';
+import { CatBody } from './app/catBody';
+import { buildClinic } from './app/clinic';
 import { DEFORMABLE_LABELS, ORGAN_GROUPS, type ViewMode } from './app/organs';
 import { Palpation } from './app/palpation';
-import { loadCalibration, materialsOf, saveCalibration, type Calibration } from './app/calibration';
+import {
+  boxMinMax, loadCalibration, materialsOf, resolveUpdateBox, restAabb, saveCalibration,
+  type Calibration, type UpdateBox,
+} from './app/calibration';
 import { Panel } from './ui/panel';
 import { drawForceGraph } from './ui/forceGraph';
 
 const fmt = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+/** O GLB do gato vem com material PBR; sem mapa de ambiente ele fica escuro, então vira Standard. */
+function toStandard(src: PBRMaterial, name: string, scene: Scene, specular: number): StandardMaterial {
+  const m = new StandardMaterial(name, scene);
+  m.diffuseTexture = src.albedoTexture as Texture | null;
+  if (src.bumpTexture) m.bumpTexture = src.bumpTexture;
+  m.specularColor = new Color3(specular, specular, specular);
+  m.specularPower = 24;
+  return m;
+}
 
 async function main(): Promise<void> {
   const canvas = document.getElementById('render') as HTMLCanvasElement;
@@ -21,51 +36,67 @@ async function main(): Promise<void> {
   const scene = new Scene(engine);
   // O GLB e a física usam o mesmo referencial destro (+X caudal, +Y dorsal, +Z esquerda do gato)
   scene.useRightHandedSystem = true;
-  scene.clearColor = Color4.FromHexString('#12161cff');
+  scene.clearColor = Color4.FromHexString('#cfe0dcff');
   scene.skipPointerMovePicking = true;
   scene.useOrderIndependentTransparency = true;
 
-  const camera = new ArcRotateCamera('camera', Math.PI / 2, Math.PI * 0.68, 0.3, Vector3.Zero(), scene);
+  // vista de três quartos, de cima; não desce abaixo do tampo da mesa do consultório
+  const camera = new ArcRotateCamera('camera', Math.PI / 2 + 0.45, 1.18, 0.9, Vector3.Zero(), scene);
   camera.minZ = 0.005;
   camera.lowerRadiusLimit = 0.06;
-  camera.upperRadiusLimit = 1.2;
+  camera.upperRadiusLimit = 2.2;
+  camera.upperBetaLimit = 1.72;
   camera.wheelDeltaPercentage = 0.02;
   camera.panningSensibility = 4000;
   camera.attachControl(canvas, true);
 
-  const hemi = new HemisphericLight('ambiente', new Vector3(0, 1, 0), scene);
-  hemi.intensity = 0.55;
-  hemi.groundColor = new Color3(0.25, 0.22, 0.22);
   const head = new DirectionalLight('lanterna', new Vector3(0, -1, 0), scene);
-  head.intensity = 0.75;
+  head.intensity = 0.3;
 
   const base = import.meta.env.BASE_URL;
-  const [, grid] = await Promise.all([
+  const [, , grid] = await Promise.all([
     ImportMeshAsync(`${base}assets/cat.glb`, scene),
+    ImportMeshAsync(`${base}assets/cat-body.glb`, scene),
     fetch(`${base}assets/physics.json`).then((r) => r.json() as Promise<GridData>),
   ]);
 
-  // Materiais por grupo de visualização
-  const materials = new Map<string, StandardMaterial>();
+  const catMesh = scene.getMeshByName('cat_body') as Mesh;
+  const catEyes = scene.getMeshByName('cat_eyes') as Mesh;
+  const furMat = toStandard(catMesh.material as PBRMaterial, 'pelagem', scene, 0.06);
+  const eyeMat = toStandard(catEyes.material as PBRMaterial, 'olhos', scene, 0.9);
+  eyeMat.specularPower = 96;
+  catMesh.material = furMat;
+  catEyes.material = eyeMat;
+  catEyes.isPickable = false;
+  buildClinic(scene, catMesh.getBoundingInfo().boundingBox.minimumWorld.y, [catMesh, catEyes]);
+
+  const materials = new Map<string, StandardMaterial[]>();
   const meshesOf = new Map<string, Mesh[]>();
   for (const g of ORGAN_GROUPS) {
+    if (g.id === 'cat') {
+      materials.set(g.id, [furMat, eyeMat]);
+      meshesOf.set(g.id, [catMesh, catEyes]);
+      continue;
+    }
     const mat = new StandardMaterial(`mat_${g.id}`, scene);
     const deformable = g.meshes.some((m) => m in DEFORMABLE_LABELS);
-    mat.diffuseColor = deformable ? Color3.White() : g.color; // deformáveis usam cor por vértice
+    mat.diffuseColor = deformable ? Color3.White() : g.color;
     mat.specularColor = new Color3(0.12, 0.12, 0.12);
-    materials.set(g.id, mat);
+    materials.set(g.id, [mat]);
     const meshes = g.meshes.map((name) => scene.getMeshByName(name) as Mesh).filter(Boolean);
     meshes.forEach((m) => { m.material = mat; m.isPickable = false; });
     meshesOf.set(g.id, meshes);
   }
   const applyViewMode = (groupId: string, mode: ViewMode) => {
     const g = ORGAN_GROUPS.find((x) => x.id === groupId)!;
-    materials.get(groupId)!.alpha = mode === 'translucido' ? g.alpha : 1;
-    for (const m of meshesOf.get(groupId)!) m.setEnabled(mode !== 'oculto');
+    for (const mat of materials.get(groupId)!) mat.alpha = mode === 'translucido' ? g.alpha : 1;
+    for (const m of meshesOf.get(groupId)!) {
+      if (groupId === 'skin') m.visibility = mode === 'oculto' ? 0 : 1;
+      else m.setEnabled(mode !== 'oculto');
+    }
   };
   ORGAN_GROUPS.forEach((g) => applyViewMode(g.id, g.mode));
 
-  // Física + ligação com os meshes: um corpo, a pele é o alvo do dedo
   let cal: Calibration = loadCalibration();
   const body = createAbdomen(grid, materialsOf(cal));
   const deformableIds = ['kidney_right', 'kidney_left', 'bladder', 'skin'] as const;
@@ -78,6 +109,8 @@ async function main(): Promise<void> {
     });
   });
   const skinOrgan = organs.find((o) => o.id === 'skin')!;
+  const cat = new CatBody(catMesh, body);
+  catMesh.isPickable = true;
 
   // Câmera centrada entre rins e bexiga (a pele cobre o gato inteiro)
   const lo = new Vector3(Infinity, Infinity, Infinity), hi = new Vector3(-Infinity, -Infinity, -Infinity);
@@ -90,7 +123,18 @@ async function main(): Promise<void> {
 
   const urethraPlane = createUrethraPlane(scene, body, cal.bladder.urethraY);
 
-  const palpation = new Palpation(scene, [skinOrgan]);
+  const aabb = restAabb(body.xRest, body.n);
+  cal.bounds = resolveUpdateBox(cal.bounds, aabb.lo, aabb.hi);
+  const clipGizmo = createClipGizmo(scene);
+  const applyBounds = (box: UpdateBox) => {
+    const { min, max } = boxMinMax(box);
+    body.setClipBox(min, max);
+    layoutClipGizmo(clipGizmo, min, max);
+  };
+  applyBounds(cal.bounds);
+  setClipGizmoEnabled(clipGizmo, false);
+
+  const palpation = new Palpation(scene, [cat, skinOrgan]);
   const applyProbe = () => {
     palpation.radius = cal.probe.radiusMm / 1000;
     palpation.maxDepth = cal.probe.maxDepthMm / 1000;
@@ -105,6 +149,7 @@ async function main(): Promise<void> {
       if (name === 'oit') scene.useOrderIndependentTransparency = value;
       if (name === 'strain') organs.forEach((o) => { o.showStrain = value; o.invalidate(); });
       if (name === 'nodes') organs.forEach((o) => { o.showNodes = value; });
+      if (name === 'clipPlanes') setClipGizmoEnabled(clipGizmo, value);
     },
     onCalibration: (next, changed) => {
       cal = next;
@@ -116,11 +161,13 @@ async function main(): Promise<void> {
       if (changed === 'fill') body.setRegionParams('fill', cal.fill);
       if (changed === 'skin') body.setRegionParams('skin', cal.skin);
       if (changed === 'probe') { palpation.cancel(); applyProbe(); }
+      if (changed === 'bounds' && cal.bounds) applyBounds(cal.bounds);
       organs.forEach((o) => o.invalidate());
+      cat.sync();
       saveCalibration(cal);
     },
-    onResetOrgans: () => { body.reset(); organs.forEach((o) => o.invalidate()); },
-  });
+    onResetOrgans: () => { body.reset(); organs.forEach((o) => o.invalidate()); cat.sync(); },
+  }, aabb);
 
   // HUD
   const hudOrgan = document.getElementById('hud-organ')!;
@@ -139,6 +186,7 @@ async function main(): Promise<void> {
     const substeps = body.advance(dt);
     const stepped = substeps > 0;
     for (const o of organs) o.sync(stepped);
+    if (stepped) cat.sync();
     palpation.afterPhysics(dt);
 
     const target = palpation.active ?? palpation.hovered;
@@ -191,14 +239,119 @@ function createUrethraPlane(scene: Scene, body: SoftBody, y: number): Mesh {
   plane.rotation.x = Math.PI / 2;
   plane.position.set((minX + maxX) / 2, y, (minZ + maxZ) / 2);
   plane.isPickable = false;
-  const mat = new StandardMaterial('corte-uretra-mat', scene);
-  mat.diffuseColor = new Color3(0.35, 0.7, 0.95);
-  mat.emissiveColor = new Color3(0.15, 0.4, 0.65);
-  mat.specularColor = Color3.Black();
-  mat.alpha = 0.35;
-  mat.backFaceCulling = false;
-  plane.material = mat;
+  plane.material = translucentPlaneMat('corte-uretra-mat', scene, new Color3(0.35, 0.7, 0.95));
   return plane;
+}
+
+type ClipFace = 'minX' | 'maxX' | 'minY' | 'maxY' | 'minZ' | 'maxZ';
+
+const CLIP_FACE_COLOR: Record<ClipFace, Color3> = {
+  minX: new Color3(0.85, 0.28, 0.28),
+  maxX: new Color3(1.00, 0.48, 0.48),
+  minY: new Color3(0.28, 0.72, 0.42),
+  maxY: new Color3(0.45, 0.92, 0.58),
+  minZ: new Color3(0.32, 0.52, 0.92),
+  maxZ: new Color3(0.50, 0.68, 1.00),
+};
+
+interface ClipGizmo {
+  faces: Mesh[];
+  edges: LinesMesh;
+}
+
+/**
+ * Seis placas translúcidas + arestas opacas. O OIT some com Standard+alpha em
+ * geometria simples; as arestas (LineSystem) continuam visíveis.
+ */
+function createClipGizmo(scene: Scene): ClipGizmo {
+  const faces: ClipFace[] = ['minX', 'maxX', 'minY', 'maxY', 'minZ', 'maxZ'];
+  const gizmo: ClipGizmo = {
+    faces: faces.map((face) => {
+      const plane = MeshBuilder.CreateBox(`corte-${face}`, { size: 1 }, scene);
+      plane.isPickable = false;
+      plane.material = translucentPlaneMat(`corte-${face}-mat`, scene, CLIP_FACE_COLOR[face]);
+      return plane;
+    }),
+    edges: MeshBuilder.CreateLineSystem('corte-arestas', {
+      lines: boxEdges([-0.5, -0.5, -0.5], [0.5, 0.5, 0.5]),
+      colors: boxEdgeColors(),
+      updatable: true,
+    }, scene),
+  };
+  gizmo.edges.isPickable = false;
+  return gizmo;
+}
+
+function translucentPlaneMat(name: string, scene: Scene, color: Color3): StandardMaterial {
+  const mat = new StandardMaterial(name, scene);
+  mat.diffuseColor = color;
+  mat.emissiveColor = color.scale(0.55);
+  mat.specularColor = Color3.Black();
+  mat.alpha = 0.28;
+  mat.backFaceCulling = false;
+  return mat;
+}
+
+const CLIP_THICK = 0.0008;
+
+function layoutClipGizmo(
+  gizmo: ClipGizmo,
+  min: readonly [number, number, number],
+  max: readonly [number, number, number],
+): void {
+  const [x0, y0, z0] = min, [x1, y1, z1] = max;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, cz = (z0 + z1) / 2;
+  const sx = Math.max(x1 - x0, 1e-4);
+  const sy = Math.max(y1 - y0, 1e-4);
+  const sz = Math.max(z1 - z0, 1e-4);
+  const pad = 1.04;
+  const { faces } = gizmo;
+  faces[0].position.set(x0, cy, cz); faces[0].scaling.set(CLIP_THICK, sy * pad, sz * pad);
+  faces[1].position.set(x1, cy, cz); faces[1].scaling.set(CLIP_THICK, sy * pad, sz * pad);
+  faces[2].position.set(cx, y0, cz); faces[2].scaling.set(sx * pad, CLIP_THICK, sz * pad);
+  faces[3].position.set(cx, y1, cz); faces[3].scaling.set(sx * pad, CLIP_THICK, sz * pad);
+  faces[4].position.set(cx, cy, z0); faces[4].scaling.set(sx * pad, sy * pad, CLIP_THICK);
+  faces[5].position.set(cx, cy, z1); faces[5].scaling.set(sx * pad, sy * pad, CLIP_THICK);
+  for (const p of faces) p.refreshBoundingInfo();
+  MeshBuilder.CreateLineSystem('corte-arestas', {
+    lines: boxEdges(min, max),
+    colors: boxEdgeColors(),
+    instance: gizmo.edges,
+    updatable: true,
+  }, gizmo.edges.getScene());
+}
+
+function setClipGizmoEnabled(gizmo: ClipGizmo, enabled: boolean): void {
+  for (const f of gizmo.faces) f.setEnabled(enabled);
+  gizmo.edges.setEnabled(enabled);
+}
+
+function boxEdges(
+  min: readonly [number, number, number],
+  max: readonly [number, number, number],
+): Vector3[][] {
+  const [x0, y0, z0] = min, [x1, y1, z1] = max;
+  const p = (x: number, y: number, z: number) => new Vector3(x, y, z);
+  return [
+    [p(x0, y0, z0), p(x1, y0, z0)], [p(x0, y1, z0), p(x1, y1, z0)],
+    [p(x0, y0, z1), p(x1, y0, z1)], [p(x0, y1, z1), p(x1, y1, z1)],
+    [p(x0, y0, z0), p(x0, y1, z0)], [p(x1, y0, z0), p(x1, y1, z0)],
+    [p(x0, y0, z1), p(x0, y1, z1)], [p(x1, y0, z1), p(x1, y1, z1)],
+    [p(x0, y0, z0), p(x0, y0, z1)], [p(x1, y0, z0), p(x1, y0, z1)],
+    [p(x0, y1, z0), p(x0, y1, z1)], [p(x1, y1, z0), p(x1, y1, z1)],
+  ];
+}
+
+function boxEdgeColors(): Color4[][] {
+  const x = new Color4(1, 0.42, 0.42, 1);
+  const y = new Color4(0.4, 0.95, 0.55, 1);
+  const z = new Color4(0.45, 0.65, 1, 1);
+  const pair = (c: Color4) => [c, c] as [Color4, Color4];
+  return [
+    pair(x), pair(x), pair(x), pair(x),
+    pair(y), pair(y), pair(y), pair(y),
+    pair(z), pair(z), pair(z), pair(z),
+  ];
 }
 
 main().catch((err) => {
