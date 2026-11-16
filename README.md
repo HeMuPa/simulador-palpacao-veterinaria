@@ -91,5 +91,6 @@ tests/                     testes (Vitest)
 ## Créditos
 
 - Modelo 3D: [Normal Feline Anatomy – Digestive System](https://sketchfab.com/3d-models/normal-feline-anatomy-digestive-system-ab92a2a9d9024447b0ed4c080ad17106), por Pixelbeaker, licença CC BY 4.0 (simplificado para este projeto).
+- Cenário: consultório veterinário simples (mesa de inox com tapete, sala e armário), feito com primitivas do Babylon (`src/app/clinic.ts`).
 - Gato: [3d modelling my cat: Fripouille](https://sketchfab.com/3d-models/3d-modelling-my-cat-fripouille-0ab14bf98e754f8d90fe1bf1c84ca66c), por guillaume bolis, licença CC BY 4.0 (realinhado, subdividido, tronco ajustado à pele do modelo de órgãos, olhos reposicionados). Só visual: acompanha a deformação da pele (`src/app/catBody.ts`).
 - Modelo de tecido: E. Basafa, S. Sefati, A. M. Okamura, “Assessing the Quality of Force Feedback in Soft Tissue Simulation”, IEEE EMBS, 2011.

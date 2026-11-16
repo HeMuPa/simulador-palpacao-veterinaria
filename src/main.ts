@@ -1,6 +1,6 @@
 import '@babylonjs/loaders/glTF';
 import {
-  ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, HemisphericLight, ImportMeshAsync,
+  ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, ImportMeshAsync,
   Mesh, MeshBuilder, Scene, StandardMaterial, Vector3, type PBRMaterial, type Texture,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
@@ -8,6 +8,7 @@ import { applyBladderParams, applyKidneyParams, createAbdomen } from './physics/
 import type { SoftBody } from './physics/softBody';
 import { DeformableOrgan } from './app/deformableOrgan';
 import { CatBody } from './app/catBody';
+import { buildClinic } from './app/clinic';
 import { DEFORMABLE_LABELS, ORGAN_GROUPS, type ViewMode } from './app/organs';
 import { Palpation } from './app/palpation';
 import { loadCalibration, materialsOf, saveCalibration, type Calibration } from './app/calibration';
@@ -32,23 +33,23 @@ async function main(): Promise<void> {
   const scene = new Scene(engine);
   // O GLB e a física usam o mesmo referencial destro (+X caudal, +Y dorsal, +Z esquerda do gato)
   scene.useRightHandedSystem = true;
-  scene.clearColor = Color4.FromHexString('#12161cff');
+  scene.clearColor = Color4.FromHexString('#cfe0dcff');
   scene.skipPointerMovePicking = true;
   scene.useOrderIndependentTransparency = true;
 
-  const camera = new ArcRotateCamera('camera', Math.PI / 2, Math.PI * 0.68, 0.3, Vector3.Zero(), scene);
+  // vista de três quartos, de cima; não desce abaixo do tampo da mesa do consultório
+  const camera = new ArcRotateCamera('camera', Math.PI / 2 + 0.45, 1.18, 0.9, Vector3.Zero(), scene);
   camera.minZ = 0.005;
   camera.lowerRadiusLimit = 0.06;
-  camera.upperRadiusLimit = 1.2;
+  camera.upperRadiusLimit = 2.2;
+  camera.upperBetaLimit = 1.72;
   camera.wheelDeltaPercentage = 0.02;
   camera.panningSensibility = 4000;
   camera.attachControl(canvas, true);
 
-  const hemi = new HemisphericLight('ambiente', new Vector3(0, 1, 0), scene);
-  hemi.intensity = 0.55;
-  hemi.groundColor = new Color3(0.25, 0.22, 0.22);
+  // luz que acompanha a câmera (complementa as luzes do consultório, que vêm de cima)
   const head = new DirectionalLight('lanterna', new Vector3(0, -1, 0), scene);
-  head.intensity = 0.75;
+  head.intensity = 0.3;
 
   const base = import.meta.env.BASE_URL;
   const [, , grid] = await Promise.all([
@@ -67,6 +68,8 @@ async function main(): Promise<void> {
   catMesh.material = furMat;
   catEyes.material = eyeMat;
   catMesh.isPickable = catEyes.isPickable = false; // o dedo continua apertando a pele
+  // consultório: o tapete da mesa fica na altura das patas
+  buildClinic(scene, catMesh.getBoundingInfo().boundingBox.minimumWorld.y, [catMesh, catEyes]);
 
   const materials = new Map<string, StandardMaterial[]>();
   const meshesOf = new Map<string, Mesh[]>();
