@@ -1,10 +1,10 @@
 import { Color3, Matrix, MeshBuilder, StandardMaterial, Vector3, type Mesh, type Scene } from '@babylonjs/core';
 import type { SoftBody } from '../physics/softBody';
 
-/** Velocidade máxima do dedo (m/s): acompanha a mão sem atravessar o tecido. */
-const MAX_SPEED = 0.15;
 /** Constante de tempo da suavização da força exibida (s). */
 const FORCE_SMOOTHING = 0.06;
+/** Raio visual mínimo (m). A física continua usando `radius`. */
+const MIN_VISUAL_RADIUS = 0.012;
 
 export interface CurvePoint { depthMm: number; forceN: number }
 
@@ -21,7 +21,7 @@ export class Palpation {
   current: CurvePoint[] = [];
   previous: CurvePoint[] = [];
 
-  private readonly probeMesh: Mesh;
+  readonly probeMesh: Mesh;
   private readonly probeMat: StandardMaterial;
   private readonly target = new Vector3();
   private readonly position = new Vector3();
@@ -29,73 +29,43 @@ export class Palpation {
   private readonly local = new Vector3();
   private readonly axisLocal = new Vector3(0, -1, 0);
   private readonly invWorld = new Matrix();
-  private hasPose = false;
 
   constructor(
     scene: Scene,
     private readonly body: SoftBody,
     private readonly mesh: Mesh,
   ) {
-    this.probeMesh = MeshBuilder.CreateSphere('dedo', { diameter: 2, segments: 24 }, scene);
+    this.probeMesh = MeshBuilder.CreateSphere('dedo', { diameter: 2, segments: 32 }, scene);
     this.probeMat = new StandardMaterial('dedo_mat', scene);
-    this.probeMat.diffuseColor = new Color3(0.95, 0.78, 0.68);
-    this.probeMat.specularColor = new Color3(0.2, 0.2, 0.2);
+    this.probeMat.diffuseColor = new Color3(0.96, 0.58, 0.4);
+    this.probeMat.emissiveColor = new Color3(0.08, 0.03, 0.015);
+    this.probeMat.specularColor = new Color3(0.45, 0.38, 0.32);
+    this.probeMat.specularPower = 64;
+    this.probeMat.alpha = 0.55;
+    this.probeMat.backFaceCulling = false;
+    this.probeMat.needDepthPrePass = true;
     this.probeMesh.material = this.probeMat;
     this.probeMesh.isPickable = false;
-    this.probeMesh.setEnabled(false);
+    this.probeMesh.receiveShadows = true;
+    this.probeMesh.scaling.setAll(Math.max(this.radius, MIN_VISUAL_RADIUS));
+    this.probeMesh.setEnabled(true);
   }
 
   /**
    * Alvo em espaço mundo e eixo da ativação (para dentro da cena).
-   * `snap` teleporta o dedo (recenter); senão ele anda no máximo MAX_SPEED.
+   * A malha do dedo fica sempre visível; a física só liga com `tracking`.
+   * O dedo acompanha o alvo no mesmo quadro (sem teto de velocidade).
    */
-  setHandTarget(world: Vector3 | null, axisWorld?: Vector3, snap = false): void {
-    if (!world) {
-      this.tracking = false;
-      return;
-    }
-    this.tracking = true;
+  setHandTarget(world: Vector3, axisWorld: Vector3, tracking: boolean): void {
+    this.tracking = tracking;
     this.target.copyFrom(world);
-    if (axisWorld && axisWorld.lengthSquared() > 1e-12) this.axisWorld.copyFrom(axisWorld);
-    if (snap) {
-      this.position.copyFrom(world);
-      this.hasPose = true;
-    }
+    if (axisWorld.lengthSquared() > 1e-12) this.axisWorld.copyFrom(axisWorld);
   }
 
   /** Chamado a cada quadro, antes da física. */
-  update(dt: number): void {
+  update(_dt: number): void {
     const probe = this.body.probe;
-    if (!this.tracking) {
-      if (probe.active) {
-        probe.active = false;
-        this.body.wake();
-      }
-      this.depth = 0;
-      this.contacting = false;
-      this.hasPose = false;
-      this.probeMesh.setEnabled(false);
-      return;
-    }
-
-    if (!this.hasPose) {
-      this.position.copyFrom(this.target);
-      this.hasPose = true;
-    } else {
-      const dx = this.target.x - this.position.x;
-      const dy = this.target.y - this.position.y;
-      const dz = this.target.z - this.position.z;
-      const dist = Math.hypot(dx, dy, dz);
-      const step = MAX_SPEED * dt;
-      if (dist <= step) {
-        this.position.copyFrom(this.target);
-      } else {
-        const s = step / dist;
-        this.position.x += dx * s;
-        this.position.y += dy * s;
-        this.position.z += dz * s;
-      }
-    }
+    this.position.copyFrom(this.target);
 
     this.mesh.getWorldMatrix().invertToRef(this.invWorld);
     Vector3.TransformCoordinatesToRef(this.position, this.invWorld, this.local);
@@ -103,18 +73,22 @@ export class Palpation {
     if (this.axisLocal.lengthSquared() < 1e-12) this.axisLocal.set(0, -1, 0);
     else this.axisLocal.normalize();
 
-    probe.active = true;
-    probe.radius = this.radius;
-    probe.center[0] = this.local.x;
-    probe.center[1] = this.local.y;
-    probe.center[2] = this.local.z;
-    probe.axis[0] = this.axisLocal.x;
-    probe.axis[1] = this.axisLocal.y;
-    probe.axis[2] = this.axisLocal.z;
+    if (this.tracking) {
+      probe.active = true;
+      probe.radius = this.radius;
+      probe.center[0] = this.local.x;
+      probe.center[1] = this.local.y;
+      probe.center[2] = this.local.z;
+      probe.axis[0] = this.axisLocal.x;
+      probe.axis[1] = this.axisLocal.y;
+      probe.axis[2] = this.axisLocal.z;
+    } else if (probe.active) {
+      probe.active = false;
+      this.body.wake();
+    }
 
     this.probeMesh.position.copyFrom(this.position);
-    this.probeMesh.scaling.setAll(this.radius);
-    this.probeMat.alpha = this.contacting ? 0.7 : 0.4;
+    this.probeMesh.scaling.setAll(Math.max(this.radius, MIN_VISUAL_RADIUS));
     this.probeMesh.setEnabled(true);
   }
 

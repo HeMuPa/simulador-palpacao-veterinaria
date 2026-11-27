@@ -1,7 +1,7 @@
 import '@babylonjs/loaders/glTF';
 import {
   ArcRotateCamera, Axis, Color3, Color4, DirectionalLight, DynamicTexture, Engine, ImportMeshAsync,
-  LinesMesh, Mesh, MeshBuilder, Scene, StandardMaterial, Texture, Vector3, type PBRMaterial,
+  LinesMesh, Mesh, MeshBuilder, Ray, Scene, StandardMaterial, Texture, Vector3, type PBRMaterial,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
 import { applyBladderParams, applyKidneyParams, createAbdomen } from './physics/organs';
@@ -26,8 +26,10 @@ const fmt = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractio
 const HAND_XY_SCALE = 0.14;
 /** Metros ao longo da vista para Δz MediaPipe = 1 (ganho 1). */
 const HAND_Z_SCALE = 0.28;
-/** Folga à frente do alvo da câmera, na origem (m). */
-const HAND_STANDOFF = 0.06;
+/** Folga extra além do raio visual, para o centro do dedo ficar fora da pele (m). */
+const HAND_REST_GAP = 0.01;
+/** Se o raio da câmera não acertar o gato, recua este tanto a partir do alvo (m). */
+const HAND_REST_FALLBACK = 0.16;
 
 /**
  * Xadrez regular no espaço de UV do corpo. A densidade da malha é quase uniforme
@@ -113,7 +115,8 @@ async function main(): Promise<void> {
   catMesh.material = furMat;
   catEyes.material = eyeMat;
   catEyes.isPickable = false;
-  buildClinic(scene, catMesh.getBoundingInfo().boundingBox.minimumWorld.y, [catMesh, catEyes]);
+  const clinic = buildClinic(scene, catMesh.getBoundingInfo().boundingBox.minimumWorld.y, [catMesh, catEyes]);
+  catMesh.receiveShadows = true;
 
   const materials = new Map<string, StandardMaterial[]>();
   const meshesOf = new Map<string, Mesh[]>();
@@ -179,6 +182,8 @@ async function main(): Promise<void> {
   setClipGizmoEnabled(clipGizmo, false);
 
   const palpation = new Palpation(scene, body, catMesh);
+  clinic.shadows.transparencyShadow = true;
+  clinic.shadows.addShadowCaster(palpation.probeMesh);
   const applyProbe = () => {
     palpation.radius = cal.probe.radiusMm / 1000;
     body.activationRadius = (cal.probe.activationRadiusMm ?? 40) / 1000;
@@ -194,6 +199,7 @@ async function main(): Promise<void> {
   const handUp = new Vector3();
   const handForward = new Vector3();
   const handWorld = new Vector3();
+  const restRay = new Ray(Vector3.Zero(), Vector3.Forward());
 
   const cameraBasis = () => {
     handForward.copyFrom(camera.getForwardRay().direction);
@@ -206,16 +212,35 @@ async function main(): Promise<void> {
     handUp.normalize();
   };
 
+  /** Centro do dedo logo fora da pele, na direção da câmera. */
+  const restInFrontOfCat = () => {
+    cameraBasis();
+    const visR = Math.max(palpation.radius, 0.012);
+    restRay.origin.copyFrom(camera.globalPosition);
+    restRay.direction.copyFrom(handForward);
+    restRay.length = Vector3.Distance(camera.globalPosition, camera.target) + 0.3;
+    const hit = scene.pickWithRay(restRay, (m) => m === catMesh);
+    if (hit?.hit && hit.pickedPoint) {
+      handWorld.copyFrom(hit.pickedPoint);
+      handWorld.addInPlace(handForward.scale(-(visR + HAND_REST_GAP)));
+    } else {
+      handWorld.copyFrom(camera.target);
+      handWorld.addInPlace(handForward.scale(-HAND_REST_FALLBACK));
+    }
+  };
+
   const mapHand = (gain: number) => {
     const tip = tracker.fingertip, origin = tracker.origin;
     if (!tip || !origin) return;
-    cameraBasis();
+    restInFrontOfCat();
     const d = fingertipDelta(tip, origin, gain);
-    handWorld.copyFrom(camera.target);
     handWorld.addInPlace(handRight.scale(d.x * HAND_XY_SCALE));
     handWorld.addInPlace(handUp.scale(d.y * HAND_XY_SCALE));
-    handWorld.addInPlace(handForward.scale(-HAND_STANDOFF + d.z * HAND_Z_SCALE));
+    handWorld.addInPlace(handForward.scale(d.z * HAND_Z_SCALE));
   };
+
+  restInFrontOfCat();
+  palpation.setHandTarget(handWorld, handForward, false);
 
   const viewport = document.getElementById('viewport')!;
   const tabSim = document.getElementById('tab-sim')!;
@@ -307,9 +332,10 @@ async function main(): Promise<void> {
       if (tracker.fingertip) {
         if (!tracker.origin) tracker.recenter();
         mapHand(cal.probe.gain ?? 1);
-        palpation.setHandTarget(handWorld, handForward);
+        palpation.setHandTarget(handWorld, handForward, true);
       } else {
-        palpation.setHandTarget(null);
+        restInFrontOfCat();
+        palpation.setHandTarget(handWorld, handForward, false);
       }
       if (cameraView) handDebug.draw(tracker.landmarks);
 
