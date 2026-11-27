@@ -1,6 +1,6 @@
 import '@babylonjs/loaders/glTF';
 import {
-  ArcRotateCamera, Color3, Color4, DirectionalLight, DynamicTexture, Engine, ImportMeshAsync,
+  ArcRotateCamera, Axis, Color3, Color4, DirectionalLight, DynamicTexture, Engine, ImportMeshAsync,
   LinesMesh, Mesh, MeshBuilder, Scene, StandardMaterial, Texture, Vector3, type PBRMaterial,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
@@ -11,6 +11,8 @@ import { CatBody } from './app/catBody';
 import { buildClinic } from './app/clinic';
 import { DEFORMABLE_LABELS, ORGAN_GROUPS, type ViewMode } from './app/organs';
 import { Palpation } from './app/palpation';
+import { fingertipDelta, HandTracker } from './app/handTracker';
+import { HandDebugView } from './ui/handDebug';
 import {
   boxMinMax, loadCalibration, materialsOf, resolveUpdateBox, restAabb, saveCalibration,
   type Calibration, type UpdateBox,
@@ -19,6 +21,13 @@ import { Panel } from './ui/panel';
 import { drawForceGraph } from './ui/forceGraph';
 
 const fmt = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+/** Metros no plano da vista para um deslocamento de 1 quadro (ganho 1). */
+const HAND_XY_SCALE = 0.14;
+/** Metros ao longo da vista para Δz MediaPipe = 1 (ganho 1). */
+const HAND_Z_SCALE = 0.28;
+/** Folga à frente do alvo da câmera, na origem (m). */
+const HAND_STANDOFF = 0.06;
 
 /**
  * Xadrez regular no espaço de UV do corpo. A densidade da malha é quase uniforme
@@ -144,7 +153,6 @@ async function main(): Promise<void> {
       nodeCloud: id === 'skin',
     });
   });
-  const skinOrgan = organs.find((o) => o.id === 'skin')!;
   const cat = new CatBody(catMesh, body);
   catMesh.isPickable = true;
 
@@ -170,16 +178,65 @@ async function main(): Promise<void> {
   applyBounds(cal.bounds);
   setClipGizmoEnabled(clipGizmo, false);
 
-  const palpation = new Palpation(scene, [cat, skinOrgan]);
+  const palpation = new Palpation(scene, body, catMesh);
   const applyProbe = () => {
     palpation.radius = cal.probe.radiusMm / 1000;
-    palpation.maxDepth = cal.probe.maxDepthMm / 1000;
     body.activationRadius = (cal.probe.activationRadiusMm ?? 40) / 1000;
     body.activationHeight = (cal.probe.activationHeightMm ?? 50) / 1000;
   };
   applyProbe();
 
-  const panel = new Panel(document.getElementById('panel')!, ORGAN_GROUPS, cal, {
+  const video = document.getElementById('hand-video') as HTMLVideoElement;
+  const overlay = document.getElementById('hand-overlay') as HTMLCanvasElement;
+  const tracker = new HandTracker(video);
+  const handDebug = new HandDebugView(video, overlay);
+  const handRight = new Vector3();
+  const handUp = new Vector3();
+  const handForward = new Vector3();
+  const handWorld = new Vector3();
+
+  const cameraBasis = () => {
+    handForward.copyFrom(camera.getForwardRay().direction);
+    if (handForward.lengthSquared() < 1e-12) handForward.set(0, 0, 1);
+    else handForward.normalize();
+    Vector3.CrossToRef(handForward, camera.upVector, handRight);
+    if (handRight.lengthSquared() < 1e-12) Vector3.CrossToRef(handForward, Axis.Y, handRight);
+    handRight.normalize();
+    Vector3.CrossToRef(handRight, handForward, handUp);
+    handUp.normalize();
+  };
+
+  const mapHand = (gain: number) => {
+    const tip = tracker.fingertip, origin = tracker.origin;
+    if (!tip || !origin) return;
+    cameraBasis();
+    const d = fingertipDelta(tip, origin, gain);
+    handWorld.copyFrom(camera.target);
+    handWorld.addInPlace(handRight.scale(d.x * HAND_XY_SCALE));
+    handWorld.addInPlace(handUp.scale(d.y * HAND_XY_SCALE));
+    handWorld.addInPlace(handForward.scale(-HAND_STANDOFF + d.z * HAND_Z_SCALE));
+  };
+
+  const viewport = document.getElementById('viewport')!;
+  const tabSim = document.getElementById('tab-sim')!;
+  const tabCam = document.getElementById('tab-cam')!;
+  let cameraView = false;
+  tabSim.addEventListener('click', () => {
+    cameraView = false;
+    viewport.classList.remove('camera-view');
+    tabSim.classList.add('active');
+    tabCam.classList.remove('active');
+    engine.resize();
+  });
+  tabCam.addEventListener('click', () => {
+    cameraView = true;
+    viewport.classList.add('camera-view');
+    tabCam.classList.add('active');
+    tabSim.classList.remove('active');
+  });
+
+  let panel!: Panel;
+  panel = new Panel(document.getElementById('panel')!, ORGAN_GROUPS, cal, {
     onViewMode: applyViewMode,
     onToggle: (name, value) => {
       if (name === 'oit') scene.useOrderIndependentTransparency = value;
@@ -197,14 +254,25 @@ async function main(): Promise<void> {
       }
       if (changed === 'fill') body.setRegionParams('fill', cal.fill);
       if (changed === 'skin') body.setRegionParams('skin', cal.skin);
-      if (changed === 'probe') { palpation.cancel(); applyProbe(); }
+      if (changed === 'probe') applyProbe();
       if (changed === 'bounds' && cal.bounds) applyBounds(cal.bounds);
       organs.forEach((o) => o.invalidate());
       cat.sync();
       saveCalibration(cal);
     },
     onResetOrgans: () => { body.reset(); organs.forEach((o) => o.invalidate()); cat.sync(); },
+    onRecenter: () => {
+      if (!tracker.recenter()) {
+        panel.setHandStatus('Mostre a mão para recentrar');
+        return;
+      }
+      mapHand(cal.probe.gain ?? 1);
+      palpation.setHandTarget(handWorld, handForward, true);
+      panel.setHandStatus('Origem alinhada');
+    },
   }, aabb);
+
+  void tracker.start().then(() => panel.setHandStatus(tracker.describe()));
 
   // HUD
   const hudOrgan = document.getElementById('hud-organ')!;
@@ -228,53 +296,73 @@ async function main(): Promise<void> {
   const totalNodes = body.n;
   const totalSprings = body.topo.springA.length;
   let lastStats = 0;
+  let lastHandStatus = '';
 
   engine.runRenderLoop(() => {
-    const dt = Math.min(engine.getDeltaTime() / 1000, 1 / 30);
-    head.direction.copyFrom(camera.getForwardRay().direction);
+    try {
+      const dt = Math.min(engine.getDeltaTime() / 1000, 1 / 30);
+      head.direction.copyFrom(camera.getForwardRay().direction);
 
-    palpation.update(dt);
-    const substeps = body.advance(dt);
-    const stepped = substeps > 0;
-    for (const o of organs) o.sync(stepped);
-    if (stepped) cat.sync();
-    palpation.afterPhysics(dt);
+      tracker.detect();
+      if (tracker.fingertip) {
+        if (!tracker.origin) tracker.recenter();
+        mapHand(cal.probe.gain ?? 1);
+        palpation.setHandTarget(handWorld, handForward);
+      } else {
+        palpation.setHandTarget(null);
+      }
+      if (cameraView) handDebug.draw(tracker.landmarks);
 
-    const target = palpation.active ?? palpation.hovered;
-    hudOrgan.textContent = palpation.mode === 'pressing' && palpation.active
-      ? `Palpando: ${palpation.active.label}`
-      : palpation.mode === 'aiming' && palpation.active
-        ? `Direção: ${palpation.active.label}`
-        : target ? target.label : 'Passe o mouse sobre o abdômen';
-    hudOrgan.classList.toggle('active', palpation.mode !== 'idle');
-    hudForce.textContent = fmt(palpation.force, 2);
-    hudBar.style.width = `${Math.min(100, (palpation.force / GAUGE_FULL_N) * 100)}%`;
-    hudDepth.textContent = `Profundidade: ${fmt(palpation.depth * 1000, 1)} mm`;
-    const organAlpha = 1 - Math.exp(-dt / ORGAN_GAUGE_SMOOTH);
-    let peak = 0, peakIdx = -1;
-    organGauges.forEach((g, i) => {
-      g.smooth += (body.organForce[g.region] - g.smooth) * organAlpha;
-      if (g.smooth > peak) { peak = g.smooth; peakIdx = i; }
-    });
-    hudOrganMax.textContent = fmt(peak, 2);
-    organGauges.forEach((g, i) => {
-      const shown = g.smooth < 5e-4 ? 0 : g.smooth;
-      g.value.textContent = `${fmt(shown, 2)} N`;
-      g.fill.style.width = `${Math.min(100, (shown / ORGAN_GAUGE_FULL_N) * 100)}%`;
-      g.el.classList.toggle('peak', i === peakIdx && peak > 0.02);
-    });
-    drawForceGraph(panel.graph, palpation.current, palpation.previous, cal.probe.maxDepthMm);
+      palpation.update(dt);
+      const substeps = body.advance(dt);
+      const stepped = substeps > 0;
+      for (const o of organs) o.sync(stepped);
+      if (stepped) cat.sync();
+      palpation.afterPhysics(dt);
 
-    const now = performance.now();
-    if (now - lastStats > 500) {
-      lastStats = now;
-      panel.stats.textContent = `Física: ${body.activeCount}/${totalNodes} nós, ${totalSprings} molas · ${substeps} subpassos/quadro · ${engine.getFps().toFixed(0)} fps`;
+      hudOrgan.textContent = palpation.contacting
+        ? 'Palpando'
+        : palpation.tracking
+          ? 'Mão detectada'
+          : tracker.describe();
+      hudOrgan.classList.toggle('active', palpation.contacting || palpation.tracking);
+      hudForce.textContent = fmt(palpation.force, 2);
+      hudBar.style.width = `${Math.min(100, (palpation.force / GAUGE_FULL_N) * 100)}%`;
+      hudDepth.textContent = `Profundidade: ${fmt(palpation.depth * 1000, 1)} mm`;
+      const organAlpha = 1 - Math.exp(-dt / ORGAN_GAUGE_SMOOTH);
+      let peak = 0, peakIdx = -1;
+      organGauges.forEach((g, i) => {
+        g.smooth += (body.organForce[g.region] - g.smooth) * organAlpha;
+        if (g.smooth > peak) { peak = g.smooth; peakIdx = i; }
+      });
+      hudOrganMax.textContent = fmt(peak, 2);
+      organGauges.forEach((g, i) => {
+        const shown = g.smooth < 5e-4 ? 0 : g.smooth;
+        g.value.textContent = `${fmt(shown, 2)} N`;
+        g.fill.style.width = `${Math.min(100, (shown / ORGAN_GAUGE_FULL_N) * 100)}%`;
+        g.el.classList.toggle('peak', i === peakIdx && peak > 0.02);
+      });
+      drawForceGraph(panel.graph, palpation.current, palpation.previous, cal.probe.maxDepthMm);
+
+      const now = performance.now();
+      if (now - lastStats > 500) {
+        lastStats = now;
+        panel.stats.textContent = `Física: ${body.activeCount}/${totalNodes} nós, ${totalSprings} molas · ${substeps} subpassos/quadro · ${engine.getFps().toFixed(0)} fps`;
+        const handMsg = tracker.describe();
+        if (handMsg !== lastHandStatus) {
+          lastHandStatus = handMsg;
+          panel.setHandStatus(handMsg);
+        }
+      }
+      scene.render();
+    } catch (err) {
+      panel.stats.textContent = `Erro no quadro: ${err instanceof Error ? err.message : err}`;
     }
-    scene.render();
   });
 
   window.addEventListener('resize', () => engine.resize());
   document.getElementById('loading')!.classList.add('hidden');
+  import.meta.hot?.dispose(() => engine.dispose());
 }
 
 /**

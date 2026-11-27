@@ -23,6 +23,7 @@ export interface PanelCallbacks {
   onToggle(name: 'oit' | 'strain' | 'nodes' | 'clipPlanes' | 'fur', value: boolean): void;
   onCalibration(cal: Calibration, changed: Target): void;
   onResetOrgans(): void;
+  onRecenter(): void;
 }
 
 export interface ClipRange {
@@ -61,9 +62,11 @@ const BLADDER_SLIDERS: SliderSpec[] = [
 ];
 
 const PROBE_SLIDERS: SliderSpec[] = [
+  { key: 'gain', label: 'Sensibilidade', min: 0.25, max: 4, step: 0.05, format: (v) => `× ${num(v, 2)}`,
+    hint: 'Quanto o dedo virtual anda quando você move o dedo real.' },
   { key: 'radiusMm', label: 'Raio do dedo', min: 3, max: 10, step: 0.5, format: (v) => `${num(v, 1)} mm` },
   { key: 'maxDepthMm', label: 'Profundidade máxima', min: 2, max: 15, step: 0.5, format: (v) => `${num(v, 1)} mm`,
-    hint: 'Limite de quanto o dedo afunda (cerca de 30% da espessura do órgão é seguro).' },
+    hint: 'Escala do eixo X do gráfico força × profundidade.' },
   { key: 'activationRadiusMm', label: 'Raio do cilindro', min: 0, max: 80, step: 1, format: (v) => `${num(v, 0)} mm`,
     hint: 'Raio da base do cilindro de nós ativos (azul-claro), centrado no dedo. 0 = volume inteiro.' },
   { key: 'activationHeightMm', label: 'Altura do cilindro', min: 0, max: 120, step: 1, format: (v) => `${num(v, 0)} mm`,
@@ -77,6 +80,7 @@ export class Panel {
   private tissueTab: TissueTab = 'kidney';
   private readonly tissueBody: HTMLElement;
   private readonly probeBody: HTMLElement;
+  private readonly handStatus: HTMLElement;
   private readonly boundsBody: HTMLElement;
   private readonly clipRange: ClipRange;
 
@@ -141,9 +145,14 @@ export class Panel {
     calSection.append(tabs, this.tissueBody, buttons);
 
     // Dedo
-    const probeSection = section(root, 'Dedo virtual', false);
+    const probeSection = section(root, 'Dedo virtual', true);
+    this.handStatus = el('div', { class: 'hint' }, 'Ligando câmera…');
     this.probeBody = el('div', { class: 'section-body' });
-    probeSection.append(this.probeBody);
+    probeSection.append(
+      this.handStatus,
+      this.probeBody,
+      el('div', { class: 'buttons' }, button('Recentrar', () => this.cb.onRecenter())),
+    );
 
     // Caixa de atualização do mesh (6 planos)
     const boundsSection = section(root, 'Região de atualização', false);
@@ -190,6 +199,10 @@ export class Panel {
     this.renderTissue();
     this.renderProbe();
     this.renderBounds();
+  }
+
+  setHandStatus(text: string): void {
+    this.handStatus.textContent = text;
   }
 
   /** Substitui a calibração exibida (após importar). */

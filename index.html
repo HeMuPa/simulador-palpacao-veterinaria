@@ -10,10 +10,20 @@
   <body>
     <main id="app">
       <div id="viewport">
+        <div id="view-tabs" class="tabs">
+          <button type="button" id="tab-sim" class="active">Simulação</button>
+          <button type="button" id="tab-cam">Câmera</button>
+        </div>
         <canvas id="render" touch-action="none"></canvas>
+        <div id="hand-debug">
+          <div id="hand-debug-stage">
+            <video id="hand-video" playsinline autoplay muted></video>
+            <canvas id="hand-overlay"></canvas>
+          </div>
+        </div>
         <div id="loading">Carregando modelo…</div>
         <div id="hud">
-          <div id="hud-organ">Passe o mouse sobre o abdômen</div>
+          <div id="hud-organ">Ligando câmera…</div>
           <div id="hud-force"><span id="hud-force-value">0,00</span> N</div>
           <div id="hud-bar"><div id="hud-bar-fill"></div></div>
           <div id="hud-depth">Profundidade: 0,0 mm</div>
@@ -44,8 +54,8 @@
           </div>
         </div>
         <div id="help">
-          <b>Palpar:</b> clique na pele para fixar o ponto, mova o mouse para a direção, clique e arraste para baixo para aplicar a força. <b>Esc</b> cancela.
-          <b>Girar:</b> arraste fora dos órgãos. <b>Zoom:</b> roda do mouse.
+          <b>Palpar:</b> o dedo virtual segue a ponta do indicador. Aproxime a mão da câmera para afundar. Use <b>Recentrar</b> no painel para alinhar a origem.
+          <b>Girar:</b> arraste na cena. <b>Zoom:</b> roda do mouse.
         </div>
       </div>
       <aside id="panel"></aside>

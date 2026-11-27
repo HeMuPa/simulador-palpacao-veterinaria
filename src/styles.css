@@ -21,6 +21,24 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 #viewport { position: relative; flex: 1; min-width: 0; }
 #render { width: 100%; height: 100%; display: block; outline: none; }
 
+#view-tabs {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  z-index: 6; padding: 4px;
+  background: rgba(18, 22, 28, 0.82); border: 1px solid var(--border); border-radius: 8px;
+}
+#hand-debug {
+  position: absolute; inset: 0; background: #0b0e12; z-index: 1;
+  visibility: hidden; pointer-events: none;
+}
+#viewport.camera-view #hand-debug { visibility: visible; pointer-events: auto; }
+#viewport.camera-view #render { visibility: hidden; }
+#hand-debug-stage { position: absolute; inset: 0; transform: scaleX(-1); }
+#hand-debug-stage video,
+#hand-debug-stage canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: contain; pointer-events: none;
+}
+
 #loading {
   position: absolute; inset: 0; display: grid; place-items: center;
   background: var(--bg); color: var(--muted); font-size: 16px;
@@ -28,7 +46,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 #loading.hidden { display: none; }
 
 #hud {
-  position: absolute; left: 16px; top: 16px; width: 260px;
+  position: absolute; left: 16px; top: 56px; width: 260px; z-index: 5;
   padding: 12px 14px; border-radius: 10px;
   background: rgba(18, 22, 28, 0.82); border: 1px solid var(--border);
   pointer-events: none;
@@ -68,7 +86,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 }
 
 #help {
-  position: absolute; left: 16px; bottom: 16px; right: 16px; max-width: 560px;
+  position: absolute; left: 16px; bottom: 16px; right: 16px; max-width: 560px; z-index: 5;
   padding: 8px 12px; border-radius: 8px; color: var(--muted);
   background: rgba(18, 22, 28, 0.75); border: 1px solid var(--border); font-size: 13px;
   pointer-events: none;
