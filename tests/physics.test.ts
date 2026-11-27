@@ -256,6 +256,37 @@ describe('caminho da força pele → órgão', () => {
     expect(maxMove).toBeGreaterThan(5e-5);
     expect(allFinite(body)).toBe(true);
   });
+
+  it('sem carga a força nos órgãos é nula', () => {
+    const body = createAbdomen(skinOrganStackGrid(), defaultMaterials());
+    for (let s = 0; s < 80; s++) body.step();
+    expect(body.organForce[REGION.kidney_left]).toBeLessThan(1e-8);
+    expect(body.organForce[REGION.kidney_right]).toBeLessThan(1e-8);
+    expect(body.organForce[REGION.bladder]).toBeLessThan(1e-8);
+  });
+
+  it('a palpação na pele aplica força no rim, não na bexiga', () => {
+    const body = createAbdomen(skinOrganStackGrid(), defaultMaterials({
+      kidney: { ...DEFAULT_KIDNEY, support: 0 },
+      fill: { ...defaultMaterials().fill, support: 50 },
+      skin: { ...defaultMaterials().skin, support: 50 },
+    }));
+    pressCurve(body, [3 * MM], 0.006, 250);
+    expect(body.organForce[REGION.kidney_left]).toBeGreaterThan(0.01);
+    expect(body.organForce[REGION.bladder]).toBeLessThan(1e-8);
+    expect(body.organForce[REGION.kidney_right]).toBeLessThan(1e-8);
+  });
+
+  it('a força no rim cresce com a profundidade', () => {
+    const depths = [1 * MM, 2 * MM, 3 * MM];
+    const forces = depths.map((d) => {
+      const body = createAbdomen(skinOrganStackGrid(), defaultMaterials());
+      pressCurve(body, [d], 0.006, 200);
+      return body.organForce[REGION.kidney_left];
+    });
+    for (let i = 1; i < forces.length; i++) expect(forces[i]).toBeGreaterThan(forces[i - 1]);
+    expect(forces[2]).toBeGreaterThan(0);
+  });
 });
 
 describe('contato na pele', () => {
@@ -371,6 +402,84 @@ describe('bexiga', () => {
     for (let s = 0; s < 400; s++) body.step();
     expect(body.bladderVolume()).toBeGreaterThan(v0);
     expect(allFinite(body)).toBe(true);
+  });
+});
+
+describe('ilha de ativação', () => {
+  function yMin(body: ReturnType<typeof createAbdomen>): number {
+    let y = Infinity;
+    for (let k = 0; k < body.n; k++) y = Math.min(y, body.xRest[k * 3 + 1]);
+    return y;
+  }
+
+  function place(body: ReturnType<typeof createAbdomen>, cx: number, cy: number, cz: number): void {
+    body.probe.active = true;
+    body.probe.radius = 0.006;
+    body.probe.center = [cx, cy, cz];
+    body.probe.axis = [0, 1, 0];
+  }
+
+  it('só o cilindro entra; mola em vizinho não acorda quem nunca foi tocado', () => {
+    const body = createAbdomen(skinOrganStackGrid(), defaultMaterials());
+    body.activationRadius = 0.003;
+    body.activationHeight = 0.008;
+    const cy = yMin(body) - 0.003;
+    place(body, 0.002, cy, 0.002);
+    body.step();
+    const first = Uint8Array.from(body.active);
+    expect(body.activeCount).toBeGreaterThan(0);
+    expect(body.activeCount).toBeLessThan(body.n);
+    for (let s = 0; s < 80; s++) body.step();
+    let untouched = 0;
+    for (let k = 0; k < body.n; k++) {
+      if (first[k]) continue;
+      expect(body.active[k]).toBe(0);
+      untouched++;
+    }
+    expect(untouched).toBeGreaterThan(0);
+  });
+
+  it('nó tocado só dorme de volta no repouso, mesmo depois de soltar', () => {
+    const body = createAbdomen(skinOrganStackGrid(), defaultMaterials());
+    body.activationRadius = 0.004;
+    body.activationHeight = 0.01;
+    const ymin = yMin(body);
+    place(body, 0.002, ymin - 0.002, 0.002);
+    for (let s = 0; s < 120; s++) body.step();
+    const isHanging = body.topo.isHanging;
+    let held = -1, maxD = 0;
+    for (let k = 0; k < body.n; k++) {
+      if (!body.active[k] || isHanging[k]) continue;
+      const o = k * 3;
+      const d = Math.hypot(body.x[o] - body.xRest[o], body.x[o + 1] - body.xRest[o + 1], body.x[o + 2] - body.xRest[o + 2]);
+      if (d > maxD) { maxD = d; held = k; }
+    }
+    expect(held).toBeGreaterThanOrEqual(0);
+    expect(maxD).toBeGreaterThan(1e-4);
+
+    body.probe.active = false;
+    body.step();
+    expect(body.active[held]).toBe(1);
+    expect(body.awake).toBe(true);
+
+    const o = held * 3;
+    body.x[o] = body.xRest[o];
+    body.x[o + 1] = body.xRest[o + 1];
+    body.x[o + 2] = body.xRest[o + 2];
+    body.v[o] = body.v[o + 1] = body.v[o + 2] = 0;
+    body.step();
+    expect(body.active[held]).toBe(0);
+
+    for (let k = 0; k < body.n; k++) {
+      const i = k * 3;
+      body.x[i] = body.xRest[i];
+      body.x[i + 1] = body.xRest[i + 1];
+      body.x[i + 2] = body.xRest[i + 2];
+      body.v[i] = body.v[i + 1] = body.v[i + 2] = 0;
+    }
+    body.step();
+    expect(body.activeCount).toBe(0);
+    expect(body.awake).toBe(false);
   });
 });
 

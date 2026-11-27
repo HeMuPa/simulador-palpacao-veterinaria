@@ -1,7 +1,7 @@
 import '@babylonjs/loaders/glTF';
 import {
-  ArcRotateCamera, Color3, Color4, DirectionalLight, Engine, ImportMeshAsync,
-  LinesMesh, Mesh, MeshBuilder, Scene, StandardMaterial, Vector3, type PBRMaterial, type Texture,
+  ArcRotateCamera, Color3, Color4, DirectionalLight, DynamicTexture, Engine, ImportMeshAsync,
+  LinesMesh, Mesh, MeshBuilder, Scene, StandardMaterial, Texture, Vector3, type PBRMaterial,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
 import { applyBladderParams, applyKidneyParams, createAbdomen } from './physics/organs';
@@ -19,6 +19,28 @@ import { Panel } from './ui/panel';
 import { drawForceGraph } from './ui/forceGraph';
 
 const fmt = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+
+/**
+ * Xadrez regular no espaço de UV do corpo. A densidade da malha é quase uniforme
+ * (~3 cm por casa), então o esticamento aparece quando a superfície deforma.
+ */
+function checkerTexture(scene: Scene): DynamicTexture {
+  const cells = 48;
+  const px = 8;
+  const size = cells * px;
+  const tex = new DynamicTexture('xadrez', size, scene, true);
+  const ctx = tex.getContext();
+  for (let y = 0; y < cells; y++) {
+    for (let x = 0; x < cells; x++) {
+      ctx.fillStyle = (x + y) % 2 === 0 ? '#f4f4f2' : '#4e4e4c';
+      ctx.fillRect(x * px, y * px, px, px);
+    }
+  }
+  tex.update();
+  tex.wrapU = Texture.WRAP_ADDRESSMODE;
+  tex.wrapV = Texture.WRAP_ADDRESSMODE;
+  return tex;
+}
 
 /** O GLB do gato vem com material PBR; sem mapa de ambiente ele fica escuro, então vira Standard. */
 function toStandard(src: PBRMaterial, name: string, scene: Scene, specular: number): StandardMaterial {
@@ -62,7 +84,21 @@ async function main(): Promise<void> {
 
   const catMesh = scene.getMeshByName('cat_body') as Mesh;
   const catEyes = scene.getMeshByName('cat_eyes') as Mesh;
-  const furMat = toStandard(catMesh.material as PBRMaterial, 'pelagem', scene, 0.06);
+  const furSrc = catMesh.material as PBRMaterial;
+  const furAlbedo = furSrc.albedoTexture as Texture | null;
+  const furBump = furSrc.bumpTexture;
+  const checker = checkerTexture(scene);
+  // Xadrez por padrão; a pelagem volta pelo menu Visualização.
+  const furMat = new StandardMaterial('pelagem', scene);
+  furMat.diffuseColor = Color3.White();
+  const applyFur = (on: boolean) => {
+    furMat.diffuseTexture = on ? furAlbedo : checker;
+    furMat.bumpTexture = on ? furBump : null;
+    const spec = on ? 0.06 : 0.08;
+    furMat.specularColor = new Color3(spec, spec, spec);
+    furMat.specularPower = on ? 24 : 32;
+  };
+  applyFur(false);
   const eyeMat = toStandard(catEyes.material as PBRMaterial, 'olhos', scene, 0.9);
   eyeMat.specularPower = 96;
   catMesh.material = furMat;
@@ -150,6 +186,7 @@ async function main(): Promise<void> {
       if (name === 'strain') organs.forEach((o) => { o.showStrain = value; o.invalidate(); });
       if (name === 'nodes') organs.forEach((o) => { o.showNodes = value; });
       if (name === 'clipPlanes') setClipGizmoEnabled(clipGizmo, value);
+      if (name === 'fur') applyFur(value);
     },
     onCalibration: (next, changed) => {
       cal = next;
@@ -174,6 +211,20 @@ async function main(): Promise<void> {
   const hudForce = document.getElementById('hud-force-value')!;
   const hudBar = document.getElementById('hud-bar-fill')!;
   const hudDepth = document.getElementById('hud-depth')!;
+  const hudOrganMax = document.getElementById('hud-organs-max-value')!;
+  const GAUGE_FULL_N = 4;
+  const ORGAN_GAUGE_FULL_N = 1;
+  const ORGAN_GAUGE_SMOOTH = 0.06;
+  const organGauges = (['kidney_right', 'kidney_left', 'bladder'] as const).map((id) => {
+    const el = document.querySelector(`.hud-gauge[data-region="${id}"]`)!;
+    return {
+      region: REGION[id],
+      el,
+      fill: el.querySelector('.hud-gauge-fill') as HTMLElement,
+      value: el.querySelector('.hud-gauge-value') as HTMLElement,
+      smooth: 0,
+    };
+  });
   const totalNodes = body.n;
   const totalSprings = body.topo.springA.length;
   let lastStats = 0;
@@ -197,8 +248,21 @@ async function main(): Promise<void> {
         : target ? target.label : 'Passe o mouse sobre o abdômen';
     hudOrgan.classList.toggle('active', palpation.mode !== 'idle');
     hudForce.textContent = fmt(palpation.force, 2);
-    hudBar.style.width = `${Math.min(100, (palpation.force / 4) * 100)}%`;
+    hudBar.style.width = `${Math.min(100, (palpation.force / GAUGE_FULL_N) * 100)}%`;
     hudDepth.textContent = `Profundidade: ${fmt(palpation.depth * 1000, 1)} mm`;
+    const organAlpha = 1 - Math.exp(-dt / ORGAN_GAUGE_SMOOTH);
+    let peak = 0, peakIdx = -1;
+    organGauges.forEach((g, i) => {
+      g.smooth += (body.organForce[g.region] - g.smooth) * organAlpha;
+      if (g.smooth > peak) { peak = g.smooth; peakIdx = i; }
+    });
+    hudOrganMax.textContent = fmt(peak, 2);
+    organGauges.forEach((g, i) => {
+      const shown = g.smooth < 5e-4 ? 0 : g.smooth;
+      g.value.textContent = `${fmt(shown, 2)} N`;
+      g.fill.style.width = `${Math.min(100, (shown / ORGAN_GAUGE_FULL_N) * 100)}%`;
+      g.el.classList.toggle('peak', i === peakIdx && peak > 0.02);
+    });
     drawForceGraph(panel.graph, palpation.current, palpation.previous, cal.probe.maxDepthMm);
 
     const now = performance.now();

@@ -20,7 +20,7 @@ interface SliderSpec {
 
 export interface PanelCallbacks {
   onViewMode(groupId: string, mode: ViewMode): void;
-  onToggle(name: 'oit' | 'strain' | 'nodes' | 'clipPlanes', value: boolean): void;
+  onToggle(name: 'oit' | 'strain' | 'nodes' | 'clipPlanes' | 'fur', value: boolean): void;
   onCalibration(cal: Calibration, changed: Target): void;
   onResetOrgans(): void;
 }
@@ -171,6 +171,7 @@ export class Panel {
       viewSection.append(row);
     }
     viewSection.append(
+      checkbox('Textura da pelagem', false, (v) => this.cb.onToggle('fur', v)),
       checkbox('Mapa de deformação', true, (v) => this.cb.onToggle('strain', v)),
       checkbox('Transparência correta (mais pesada)', true, (v) => this.cb.onToggle('oit', v)),
       checkbox('Mostrar nós da física', false, (v) => this.cb.onToggle('nodes', v)),

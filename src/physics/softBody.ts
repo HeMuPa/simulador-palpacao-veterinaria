@@ -12,6 +12,9 @@ const CONTACT_FACTOR = 40;    // rigidez de contato do dedo = CONTACT_FACTOR · 
 const VOLUME_FACTOR = 4;      // rigidez volumétrica dos tetraedros = VOLUME_FACTOR · K1
 const SLEEP_SPEED = 2e-4;     // m/s: abaixo disso, sem sonda, o corpo "dorme"
 const SLEEP_FRAMES = 3;
+/** Distância ao repouso (m) abaixo da qual um nó tocado nesta palpação pode dormir. */
+const REST_SLEEP_DIST = 1e-3;
+const REST_SLEEP_DIST2 = REST_SLEEP_DIST * REST_SLEEP_DIST;
 const REGION_PRIORITY = [3, 3, 3, 0, 1]; // órgão > pele > preenchimento
 /** Raio da base do cilindro de ativação (m). ≤ 0 desliga o recorte. */
 export const DEFAULT_ACTIVATION_RADIUS = 0.04;
@@ -49,6 +52,11 @@ export class SoftBody {
   readonly probe: Probe = { active: false, center: [0, 0, 0], radius: 0.006, axis: [0, 1, 0] };
   /** Força total que o tecido faz no dedo (N, vetor). */
   readonly reaction: [number, number, number] = [0, 0, 0];
+  /**
+   * Força resultante transmitida a cada região neste passo (N).
+   * Só rins e bexiga: molas e tetraedros na interface com fill/pele.
+   */
+  readonly organForce = new Float64Array(REGIONS.length);
 
   /** Cópia dos parâmetros da pele (contato); use regionParams para o resto. */
   params: TissueParams;
@@ -101,6 +109,15 @@ export class SoftBody {
   private lastProbeAx = NaN;
   private lastProbeAy = NaN;
   private lastProbeAz = NaN;
+  /** Há nós tocados que ainda não voltaram ao repouso (durante ou após o toque). */
+  private pressLive = false;
+  /** Esteve no cilindro nesta palpação (só dorme de volta no repouso). */
+  private readonly touched: Uint8Array;
+  /** No cilindro neste passo (posições de repouso). */
+  private readonly inCyl: Uint8Array;
+  private inCylValid = false;
+  /** Acúmulo da força de interface por região (3 componentes × REGIONS). */
+  private readonly organAcc = new Float64Array(REGIONS.length * 3);
 
   // Pressão interna e força da urina (bexiga)
   private readonly usePressure: boolean;
@@ -128,6 +145,8 @@ export class SoftBody {
     this.springK2 = new Float64Array(topo.springA.length);
     this.springEps = new Float64Array(topo.springA.length);
     this.active = new Uint8Array(this.n).fill(1);
+    this.touched = new Uint8Array(this.n);
+    this.inCyl = new Uint8Array(this.n);
     this.inBox = new Uint8Array(this.n).fill(1);
     this.activeCount = this.n;
     this.restHash = new RestHash(topo.rest, Math.max(topo.maxH * 2, topo.h0 * 4));
@@ -204,11 +223,17 @@ export class SoftBody {
       if (ok) { inside++; continue; }
       x[o] = rest[o]; x[o + 1] = rest[o + 1]; x[o + 2] = rest[o + 2];
       v[o] = v[o + 1] = v[o + 2] = 0;
+      this.touched[k] = 0;
     }
     this.clipEnabled = inside < this.n;
+    this.inCylValid = false;
     this.wake();
     if (this.activationRadius <= 0 || this.activationHeight <= 0) {
       this.activateAll();
+      return;
+    }
+    if (this.pressLive) {
+      this.applyRestGatedActive();
       return;
     }
     if (this.allActive) this.activateAll();
@@ -237,6 +262,13 @@ export class SoftBody {
     this.x.set(this.xRest);
     this.v.fill(0);
     this.reaction.fill(0);
+    this.organForce.fill(0);
+    this.organAcc.fill(0);
+    this.pressLive = false;
+    this.touched.fill(0);
+    this.inCyl.fill(0);
+    this.inCylValid = false;
+    this.lastProbeCx = NaN;
     this.wake();
   }
 
@@ -263,7 +295,10 @@ export class SoftBody {
 
   /** Avança um quadro inteiro (vários subpassos). Retorna o número de subpassos executados. */
   advance(frameSeconds: number, maxSubsteps = 80): number {
-    if (!this.awake && !this.probe.active) return 0;
+    if (!this.awake && !this.probe.active) {
+      this.organForce.fill(0);
+      return 0;
+    }
     const steps = Math.min(maxSubsteps, Math.max(1, Math.round(frameSeconds / DT)));
     for (let s = 0; s < steps; s++) this.step();
     this.updateSleep();
@@ -276,6 +311,7 @@ export class SoftBody {
     const { x, v, f, xRest, fixed, restLen, mass, damp, active, allActive } = this;
     const { isHanging, hanging } = this.topo;
     f.fill(0);
+    this.organAcc.fill(0);
 
     if (allActive) {
       for (let s = 0; s < restLen.length; s++) this.addSpring(s);
@@ -285,6 +321,7 @@ export class SoftBody {
     }
 
     this.addTetVolume();
+    this.commitOrganForce();
 
     const nodeH = this.topo.nodeH, nodeRegion = this.topo.nodeRegion;
     for (let k = 0; k < this.n; k++) {
@@ -377,14 +414,39 @@ export class SoftBody {
 
   private addSpring(s: number): void {
     const { x, f, restLen } = this;
-    const { springA, springB } = this.topo;
-    const i = springA[s] * 3, j = springB[s] * 3;
+    const { springA, springB, nodeRegion } = this.topo;
+    const a = springA[s], b = springB[s];
+    const i = a * 3, j = b * 3;
     const dx = x[i] - x[j], dy = x[i + 1] - x[j + 1], dz = x[i + 2] - x[j + 2];
     const len = Math.sqrt(dx * dx + dy * dy + dz * dz);
     if (len < 1e-12) return;
     const F = springForce(len - restLen[s], restLen[s], this.springK1[s], this.springK2[s], this.springEps[s]) / len;
-    f[i] -= F * dx; f[i + 1] -= F * dy; f[i + 2] -= F * dz;
-    f[j] += F * dx; f[j + 1] += F * dy; f[j + 2] += F * dz;
+    const fx = F * dx, fy = F * dy, fz = F * dz;
+    f[i] -= fx; f[i + 1] -= fy; f[i + 2] -= fz;
+    f[j] += fx; f[j + 1] += fy; f[j + 2] += fz;
+    const ra = nodeRegion[a], rb = nodeRegion[b];
+    if (ra !== rb) {
+      this.addOrganApplied(ra, -fx, -fy, -fz);
+      this.addOrganApplied(rb, fx, fy, fz);
+    }
+  }
+
+  /** Força de interface só conta em rim/bexiga (a pele e o fill são o caminho, não o alvo). */
+  private addOrganApplied(region: number, fx: number, fy: number, fz: number): void {
+    if (region > REGION.bladder) return;
+    const o = region * 3;
+    this.organAcc[o] += fx;
+    this.organAcc[o + 1] += fy;
+    this.organAcc[o + 2] += fz;
+  }
+
+  private commitOrganForce(): void {
+    const acc = this.organAcc, out = this.organForce;
+    out.fill(0);
+    for (let r = 0; r <= REGION.bladder; r++) {
+      const o = r * 3;
+      out[r] = Math.hypot(acc[o], acc[o + 1], acc[o + 2]);
+    }
   }
 
   private activateAll(): void {
@@ -411,50 +473,99 @@ export class SoftBody {
   }
 
   /**
-   * Com o dedo ativo, só os nós de repouso no cilindro (base no centro do
-   * dedo, eixo para dentro, raio/altura configuráveis) entram na ilha.
-   * Sem dedo, a ilha anterior relaxa até o corpo dormir.
+   * O cilindro marca nós desta palpação. Um nó marcado só volta a dormir se
+   * retornar ao repouso — inclusive depois de soltar o dedo. Vizinhos que
+   * nunca entraram no cilindro ficam congelados mesmo se uma mola puxar.
    */
   private updateActiveSet(): void {
     const R = this.activationRadius;
     const H = this.activationHeight;
     if (R <= 0 || H <= 0) {
+      if (this.pressLive) this.endPressIsland();
       if (!this.allActive) this.activateAll();
       return;
     }
-    if (!this.probe.active) return;
+    if (!this.probe.active) {
+      if (!this.pressLive) return;
+      if (this.inCylValid) {
+        this.inCyl.fill(0);
+        this.inCylValid = false;
+      }
+      this.applyRestGatedActive();
+      if (this.activeCount === 0) this.endPressIsland();
+      return;
+    }
+    this.pressLive = true;
+    this.wake();
     const [cx, cy, cz] = this.probe.center;
     let [ax, ay, az] = this.probe.axis;
     const alen = Math.hypot(ax, ay, az);
     if (alen < 1e-12) { ax = 0; ay = 1; az = 0; }
     else { ax /= alen; ay /= alen; az /= alen; }
-    if (
+    const poseChanged = !(
       cx === this.lastProbeCx && cy === this.lastProbeCy && cz === this.lastProbeCz
       && R === this.lastProbeR && H === this.lastProbeH
       && ax === this.lastProbeAx && ay === this.lastProbeAy && az === this.lastProbeAz
-    ) return;
-    this.lastProbeCx = cx; this.lastProbeCy = cy; this.lastProbeCz = cz;
-    this.lastProbeR = R; this.lastProbeH = H;
-    this.lastProbeAx = ax; this.lastProbeAy = ay; this.lastProbeAz = az;
+    );
+    if (poseChanged || !this.inCylValid) {
+      this.lastProbeCx = cx; this.lastProbeCy = cy; this.lastProbeCz = cz;
+      this.lastProbeR = R; this.lastProbeH = H;
+      this.lastProbeAx = ax; this.lastProbeAy = ay; this.lastProbeAz = az;
+      this.inCyl.fill(0);
+      this.restHash.queryCylinder(cx, cy, cz, ax, ay, az, R, H, this.topo.rest, this.inCyl);
+      this.inCylValid = true;
+      const touched = this.touched, inCyl = this.inCyl, inBox = this.inBox;
+      const clip = this.clipEnabled;
+      for (let k = 0; k < this.n; k++) if (inCyl[k] && (!clip || inBox[k])) touched[k] = 1;
+    }
+    this.applyRestGatedActive();
+  }
+
+  /** Todos os nós tocados voltaram ao repouso: pode congelar o volume. */
+  private endPressIsland(): void {
+    this.pressLive = false;
+    this.touched.fill(0);
+    this.inCyl.fill(0);
+    this.inCylValid = false;
     this.active.fill(0);
-    this.restHash.queryCylinder(cx, cy, cz, ax, ay, az, R, H, this.topo.rest, this.active);
-    if (this.clipEnabled) {
-      const { active, inBox } = this;
-      for (let k = 0; k < this.n; k++) if (!inBox[k]) active[k] = 0;
+    this.activeCount = 0;
+    this.allActive = false;
+    this.bladderActive = false;
+    this.lastProbeCx = NaN;
+    this.v.fill(0);
+    this.awake = false;
+    this.quietFrames = SLEEP_FRAMES;
+    this.rebuildIsland();
+  }
+
+  /**
+   * Ativo = no cilindro agora, ou tocado nesta palpação e ainda fora do
+   * repouso. Não acorda nó algum só porque uma mola aplicaria força.
+   */
+  private applyRestGatedActive(): void {
+    const { x, xRest, inCyl, touched, active, inBox, clipEnabled } = this;
+    active.fill(0);
+    for (let k = 0; k < this.n; k++) {
+      if (clipEnabled && !inBox[k]) continue;
+      if (inCyl[k]) { active[k] = 1; continue; }
+      if (!touched[k]) continue;
+      const o = k * 3;
+      const dx = x[o] - xRest[o], dy = x[o + 1] - xRest[o + 1], dz = x[o + 2] - xRest[o + 2];
+      if (dx * dx + dy * dy + dz * dz > REST_SLEEP_DIST2) active[k] = 1;
     }
     for (const h of this.topo.hanging) {
-      if (this.clipEnabled && !this.inBox[h.node]) continue;
-      if (this.active[h.node]) {
+      if (clipEnabled && !inBox[h.node]) continue;
+      if (active[h.node]) {
         for (let m = 0; m < h.nMasters; m++) {
-          if (!this.clipEnabled || this.inBox[h.masters[m]]) this.active[h.masters[m]] = 1;
+          if (!clipEnabled || inBox[h.masters[m]]) active[h.masters[m]] = 1;
         }
       } else {
-        for (let m = 0; m < h.nMasters; m++) if (this.active[h.masters[m]]) { this.active[h.node] = 1; break; }
+        for (let m = 0; m < h.nMasters; m++) if (active[h.masters[m]]) { active[h.node] = 1; break; }
       }
     }
     let n = 0, bladder = false;
     const nodeRegion = this.topo.nodeRegion;
-    for (let k = 0; k < this.n; k++) if (this.active[k]) {
+    for (let k = 0; k < this.n; k++) if (active[k]) {
       n++;
       if (nodeRegion[k] === REGION.bladder) bladder = true;
     }
@@ -520,10 +631,23 @@ export class SoftBody {
       const g3x = ay * bz - az * by, g3y = az * bx - ax * bz, g3z = ax * by - ay * bx;
       const vol = (ax * g1x + ay * g1y + az * g1z) / 6;
       const s = (-kv * (vol - tetRest[t])) / tetRest[t] / 6;
-      f[i1] += s * g1x; f[i1 + 1] += s * g1y; f[i1 + 2] += s * g1z;
-      f[i2] += s * g2x; f[i2 + 1] += s * g2y; f[i2 + 2] += s * g2z;
-      f[i3] += s * g3x; f[i3 + 1] += s * g3y; f[i3 + 2] += s * g3z;
-      f[i0] -= s * (g1x + g2x + g3x); f[i0 + 1] -= s * (g1y + g2y + g3y); f[i0 + 2] -= s * (g1z + g2z + g3z);
+      const f1x = s * g1x, f1y = s * g1y, f1z = s * g1z;
+      const f2x = s * g2x, f2y = s * g2y, f2z = s * g2z;
+      const f3x = s * g3x, f3y = s * g3y, f3z = s * g3z;
+      const f0x = -(f1x + f2x + f3x), f0y = -(f1y + f2y + f3y), f0z = -(f1z + f2z + f3z);
+      f[i1] += f1x; f[i1 + 1] += f1y; f[i1 + 2] += f1z;
+      f[i2] += f2x; f[i2 + 1] += f2y; f[i2 + 2] += f2z;
+      f[i3] += f3x; f[i3 + 1] += f3y; f[i3 + 2] += f3z;
+      f[i0] += f0x; f[i0 + 1] += f0y; f[i0 + 2] += f0z;
+      // tet de fill/pele em nó de órgão: carga externa no órgão
+      if (tetRegion[t] > REGION.bladder) {
+        const ns = this.topo.nodeRegion;
+        const n0 = tets[t * 4], n1 = tets[t * 4 + 1], n2 = tets[t * 4 + 2], n3 = tets[t * 4 + 3];
+        this.addOrganApplied(ns[n0], f0x, f0y, f0z);
+        this.addOrganApplied(ns[n1], f1x, f1y, f1z);
+        this.addOrganApplied(ns[n2], f2x, f2y, f2z);
+        this.addOrganApplied(ns[n3], f3x, f3y, f3z);
+      }
     };
     if (allActive) {
       for (let t = 0; t < tetRest.length; t++) apply(t);
@@ -721,7 +845,7 @@ export class SoftBody {
   }
 
   private updateSleep(): void {
-    if (this.probe.active) { this.quietFrames = 0; return; }
+    if (this.probe.active || this.pressLive) { this.quietFrames = 0; return; }
     let maxV2 = 0;
     const { v, active, allActive } = this;
     for (let k = 0; k < this.n; k++) {
