@@ -3,6 +3,16 @@ import {
   type AbdomenMaterials, type BladderParams, type TissueParams,
 } from '../physics/params';
 
+/** Caixa alinhada aos eixos, em coordenadas de repouso (m). */
+export interface UpdateBox {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  minZ: number;
+  maxZ: number;
+}
+
 /** Tudo o que o painel de calibração controla. É o que vai no JSON exportado. */
 export interface Calibration {
   version: 1;
@@ -10,7 +20,9 @@ export interface Calibration {
   bladder: BladderParams;
   fill: TissueParams;
   skin: TissueParams;
-  probe: { radiusMm: number; maxDepthMm: number };
+  probe: { radiusMm: number; maxDepthMm: number; activationRadiusMm: number; activationHeightMm: number };
+  /** Ausente = volume inteiro. Preenchida no arranque a partir da AABB de repouso. */
+  bounds?: UpdateBox;
 }
 
 const STORAGE_KEY = 'palpacao-felina.calibracao.v1';
@@ -22,7 +34,7 @@ export function defaultCalibration(): Calibration {
     bladder: { ...DEFAULT_BLADDER },
     fill: { ...DEFAULT_FILL },
     skin: { ...DEFAULT_SKIN },
-    probe: { radiusMm: 6, maxDepthMm: 10 },
+    probe: { radiusMm: 6, maxDepthMm: 10, activationRadiusMm: 40, activationHeightMm: 50 },
   };
 }
 
@@ -51,6 +63,69 @@ export function sanitize(raw: unknown): Calibration {
     fill: pick(base.fill, r.fill),
     skin: pick(base.skin, r.skin),
     probe: pick(base.probe, r.probe),
+    bounds: readBox(r.bounds),
+  };
+}
+
+const BOX_KEYS = ['minX', 'maxX', 'minY', 'maxY', 'minZ', 'maxZ'] as const;
+
+function readBox(src: unknown): UpdateBox | undefined {
+  if (!src || typeof src !== 'object') return undefined;
+  const o = src as Record<string, unknown>;
+  const out = {} as UpdateBox;
+  for (const key of BOX_KEYS) {
+    const v = o[key];
+    if (typeof v !== 'number' || !Number.isFinite(v)) return undefined;
+    out[key] = v;
+  }
+  return out;
+}
+
+/** AABB dos nós de repouso (m). */
+export function restAabb(rest: ArrayLike<number>, n: number): { lo: [number, number, number]; hi: [number, number, number] } {
+  const lo: [number, number, number] = [Infinity, Infinity, Infinity];
+  const hi: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (let k = 0; k < n; k++) {
+    const o = k * 3;
+    for (let c = 0; c < 3; c++) {
+      const v = rest[o + c];
+      if (v < lo[c]) lo[c] = v;
+      if (v > hi[c]) hi[c] = v;
+    }
+  }
+  return { lo, hi };
+}
+
+export function fullUpdateBox(lo: readonly [number, number, number], hi: readonly [number, number, number]): UpdateBox {
+  return { minX: lo[0], maxX: hi[0], minY: lo[1], maxY: hi[1], minZ: lo[2], maxZ: hi[2] };
+}
+
+/** Junta um recorte salvo com a AABB atual; eixos degenerados voltam ao volume inteiro. */
+export function resolveUpdateBox(
+  saved: UpdateBox | undefined,
+  lo: readonly [number, number, number],
+  hi: readonly [number, number, number],
+): UpdateBox {
+  if (!saved) return fullUpdateBox(lo, hi);
+  const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
+  const box: UpdateBox = {
+    minX: clamp(saved.minX, lo[0], hi[0]),
+    maxX: clamp(saved.maxX, lo[0], hi[0]),
+    minY: clamp(saved.minY, lo[1], hi[1]),
+    maxY: clamp(saved.maxY, lo[1], hi[1]),
+    minZ: clamp(saved.minZ, lo[2], hi[2]),
+    maxZ: clamp(saved.maxZ, lo[2], hi[2]),
+  };
+  if (!(box.minX < box.maxX)) { box.minX = lo[0]; box.maxX = hi[0]; }
+  if (!(box.minY < box.maxY)) { box.minY = lo[1]; box.maxY = hi[1]; }
+  if (!(box.minZ < box.maxZ)) { box.minZ = lo[2]; box.maxZ = hi[2]; }
+  return box;
+}
+
+export function boxMinMax(box: UpdateBox): { min: [number, number, number]; max: [number, number, number] } {
+  return {
+    min: [box.minX, box.minY, box.minZ],
+    max: [box.maxX, box.maxY, box.maxZ],
   };
 }
 

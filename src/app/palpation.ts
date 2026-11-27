@@ -3,7 +3,14 @@ import {
   StandardMaterial, TransformNode, Vector3,
   type AbstractMesh, type Mesh, type Scene,
 } from '@babylonjs/core';
-import type { DeformableOrgan } from './deformableOrgan';
+import type { SoftBody } from '../physics/softBody';
+
+/** Alvo da palpação: órgão deformável ou o tronco do gato. */
+export interface Palpable {
+  readonly mesh: Mesh;
+  readonly body: SoftBody;
+  readonly label: string;
+}
 
 /** Velocidade máxima do dedo (m/s): o tecido acompanha e o contato não "atravessa". */
 const MAX_SPEED = 0.025;
@@ -27,8 +34,8 @@ export interface CurvePoint { depthMm: number; forceN: number }
  * clique-e-arraste afunda o dedo nessa direção. Esc volta ao livre.
  */
 export class Palpation {
-  hovered: DeformableOrgan | null = null;
-  active: DeformableOrgan | null = null;
+  hovered: Palpable | null = null;
+  active: Palpable | null = null;
   mode: PalpationMode = 'idle';
   depth = 0;
   force = 0;
@@ -46,7 +53,7 @@ export class Palpation {
   private readonly probeMat: StandardMaterial;
   private readonly arrow: TransformNode;
   private readonly arrowQuat = new Quaternion();
-  private readonly byMesh = new Map<AbstractMesh, DeformableOrgan>();
+  private readonly byMesh = new Map<AbstractMesh, Palpable>();
   private readonly pickRay = new Ray(Vector3.Zero(), Vector3.Forward());
   private readonly worldContact = new Vector3();
   private readonly worldDir = new Vector3();
@@ -60,7 +67,7 @@ export class Palpation {
     }
   };
 
-  constructor(private readonly scene: Scene, organs: DeformableOrgan[]) {
+  constructor(private readonly scene: Scene, organs: Palpable[]) {
     for (const organ of organs) this.byMesh.set(organ.mesh, organ);
     this.probeMesh = MeshBuilder.CreateSphere('dedo', { diameter: 2, segments: 24 }, scene);
     this.probeMat = new StandardMaterial('dedo_mat', scene);
@@ -131,6 +138,9 @@ export class Palpation {
     probe.radius = this.radius;
     const c = this.contact.add(this.forceDir.scale(this.radius - this.depth));
     probe.center[0] = c.x; probe.center[1] = c.y; probe.center[2] = c.z;
+    probe.axis[0] = -this.forceDir.x;
+    probe.axis[1] = -this.forceDir.y;
+    probe.axis[2] = -this.forceDir.z;
     this.placeProbeMesh(organ, c, 0.55);
     if (this.mode === 'aiming') this.syncArrow(organ);
     else this.arrow.setEnabled(false);
@@ -168,7 +178,7 @@ export class Palpation {
     this.arrow.setEnabled(false);
   }
 
-  private select(organ: DeformableOrgan, point: Vector3, normal: Vector3): void {
+  private select(organ: Palpable, point: Vector3, normal: Vector3): void {
     if (this.active && this.active !== organ) this.active.body.probe.active = false;
     this.active = organ;
     this.hovered = organ;
@@ -199,7 +209,10 @@ export class Palpation {
   private endPress(): void {
     this.mode = 'aiming';
     this.targetDepth = 0;
-    if (this.active) this.syncArrow(this.active);
+    if (this.active) {
+      this.active.body.probe.active = false;
+      this.syncArrow(this.active);
+    }
   }
 
   /**
@@ -207,7 +220,7 @@ export class Palpation {
    * o ponto de contato ao longo da normal (sphere tracing) para que a
    * profundidade 0 coincida com o primeiro toque real no tecido simulado.
    */
-  private alignWithPhysicsSurface(organ: DeformableOrgan): void {
+  private alignWithPhysicsSurface(organ: Palpable): void {
     const r = this.radius, limit = 0.004;
     let shift = 0;
     for (let i = 0; i < 8; i++) {
@@ -291,9 +304,9 @@ export class Palpation {
   }
 
   /** Raio do mouse contra os órgãos deformáveis; ponto e normal no espaço local do mesh. */
-  private pick(evt: PointerEvent): { organ: DeformableOrgan; point: Vector3; normal: Vector3 } | null {
+  private pick(evt: PointerEvent): { organ: Palpable; point: Vector3; normal: Vector3 } | null {
     const { x, y } = this.canvasXY(evt);
-    const hit = this.scene.pick(x, y, (m) => this.byMesh.has(m) && m.isEnabled());
+    const hit = this.scene.pick(x, y, (m) => this.byMesh.has(m) && m.isEnabled() && m.isPickable);
     if (!hit?.hit || !hit.pickedMesh || !hit.pickedPoint) return null;
     const organ = this.byMesh.get(hit.pickedMesh)!;
     const inv = organ.mesh.getWorldMatrix().clone().invert();
@@ -311,7 +324,7 @@ export class Palpation {
     return { x: evt.clientX - rect.left, y: evt.clientY - rect.top };
   }
 
-  private placeProbeMesh(organ: DeformableOrgan, localCenter: Vector3, alpha: number): void {
+  private placeProbeMesh(organ: Palpable, localCenter: Vector3, alpha: number): void {
     const world: Matrix = organ.mesh.getWorldMatrix();
     this.probeMesh.position.copyFrom(Vector3.TransformCoordinates(localCenter, world));
     this.probeMesh.scaling.setAll(this.radius);
@@ -338,7 +351,7 @@ export class Palpation {
     return root;
   }
 
-  private syncArrow(organ: DeformableOrgan): void {
+  private syncArrow(organ: Palpable): void {
     const world = organ.mesh.getWorldMatrix();
     const length = Math.max(this.radius * ARROW_LENGTH_RADII, 0.018);
     Vector3.TransformCoordinatesToRef(this.contact, world, this.worldContact);

@@ -28,6 +28,8 @@ export interface GridData {
   cells: Array<[number, number, number, number, number]>;
   neck?: [number, number, number] | null;
   volumes?: Record<string, number>;
+  /** Cortes do tronco: nós com X fora de full, ou Y abaixo de legY, ficam presos. */
+  wrap?: { full: [number, number]; ramp: number; legY: number };
 }
 
 export interface HangingNode {

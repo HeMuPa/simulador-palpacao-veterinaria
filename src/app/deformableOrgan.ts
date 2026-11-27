@@ -4,6 +4,10 @@ import type { SoftBody } from '../physics/softBody';
 
 /** Deformação (|Δl/l0|) que corresponde ao vermelho máximo do mapa de cores. */
 const STRAIN_FULL_SCALE = 0.25;
+const NODE_ACTIVE = [0.4, 0.85, 1] as const;
+const NODE_FROZEN = [0.92, 0.48, 0.22] as const;
+/** Fora da caixa de atualização: visíveis, mas fora da zona simulada. */
+const NODE_OUTSIDE = [0.12, 0.22, 0.55] as const;
 
 /**
  * Liga um corpo de física a um mesh do Babylon: a cada quadro em que a física
@@ -19,6 +23,7 @@ export class DeformableOrgan {
   private readonly vertexStrain: Float32Array;
   private readonly rightHanded: boolean;
   private readonly nodeCloud: Mesh;
+  private readonly nodeColors: Float32Array;
   private readonly hasNodeCloud: boolean;
   private dirty = true;
   baseColor: Color3;
@@ -59,16 +64,20 @@ export class DeformableOrgan {
     // Nós da física (para depuração/ensino), desenhados como pontos — um só por corpo
     this.hasNodeCloud = opts.nodeCloud !== false;
     this.nodeCloud = new Mesh(`${id}_nodes`, scene);
+    this.nodeColors = new Float32Array(body.n * 4);
     if (this.hasNodeCloud) {
+      this.paintNodeCloud();
       const cloudData = new VertexData();
       cloudData.positions = Float32Array.from(body.x);
       cloudData.indices = Uint32Array.from({ length: body.n }, (_, i) => i);
+      cloudData.colors = this.nodeColors;
       cloudData.applyToMesh(this.nodeCloud, true);
       const cloudMat = new StandardMaterial(`${id}_nodes_mat`, scene);
       cloudMat.pointsCloud = true;
       cloudMat.pointSize = 4;
       cloudMat.disableLighting = true;
-      cloudMat.emissiveColor = new Color3(0.4, 0.85, 1);
+      cloudMat.emissiveColor = Color3.White();
+      this.nodeCloud.useVertexColors = true;
       this.nodeCloud.material = cloudMat;
     }
     this.nodeCloud.isPickable = false;
@@ -88,31 +97,47 @@ export class DeformableOrgan {
 
   /** Atualiza o mesh se a física mudou desde o último quadro. */
   sync(physicsStepped: boolean): void {
-    if (!physicsStepped && !this.dirty) return;
-    this.dirty = false;
-    const { positions, normals, colors } = this;
-    this.embedding.apply(this.body.x, positions);
-    this.mesh.updateVerticesData(VertexBuffer.PositionKind, positions, false, false);
-    VertexData.ComputeNormals(positions, this.indices, normals, { useRightHandedSystem: this.rightHanded });
-    this.mesh.updateVerticesData(VertexBuffer.NormalKind, normals, false, false);
+    const nodesOn = this.hasNodeCloud && this.nodeCloud.isEnabled();
+    if (!physicsStepped && !this.dirty && !nodesOn) return;
+    if (physicsStepped || this.dirty) {
+      this.dirty = false;
+      const { positions, normals, colors } = this;
+      const clip = this.body.clipEnabled
+        ? { min: this.body.clipMin, max: this.body.clipMax }
+        : undefined;
+      this.embedding.apply(this.body.x, positions, clip);
+      this.mesh.updateVerticesData(VertexBuffer.PositionKind, positions, false, false);
+      VertexData.ComputeNormals(positions, this.indices, normals, { useRightHandedSystem: this.rightHanded });
+      this.mesh.updateVerticesData(VertexBuffer.NormalKind, normals, false, false);
 
-    const base = this.baseColor;
-    if (this.showStrain) {
-      this.body.nodeStrain(this.nodeStrain);
-      this.embedding.interpolate(this.nodeStrain, this.vertexStrain);
+      const base = this.baseColor;
+      if (this.showStrain) {
+        this.body.nodeStrain(this.nodeStrain);
+        this.embedding.interpolate(this.nodeStrain, this.vertexStrain, clip);
+      }
+      for (let v = 0; v < this.vertexStrain.length; v++) {
+        const t = this.showStrain ? Math.min(1, Math.max(0, this.vertexStrain[v] / STRAIN_FULL_SCALE)) : 0;
+        const [hr, hg, hb] = t < 0.5 ? lerp3([base.r, base.g, base.b], [1, 0.82, 0.25], t * 2) : lerp3([1, 0.82, 0.25], [0.95, 0.12, 0.08], (t - 0.5) * 2);
+        colors[v * 4] = hr; colors[v * 4 + 1] = hg; colors[v * 4 + 2] = hb; colors[v * 4 + 3] = 1;
+      }
+      this.mesh.updateVerticesData(VertexBuffer.ColorKind, colors, false, false);
+      this.mesh.refreshBoundingInfo();
     }
-    for (let v = 0; v < this.vertexStrain.length; v++) {
-      const t = this.showStrain ? Math.min(1, Math.max(0, this.vertexStrain[v] / STRAIN_FULL_SCALE)) : 0;
-      // base → amarelo → vermelho
-      const [hr, hg, hb] = t < 0.5 ? lerp3([base.r, base.g, base.b], [1, 0.82, 0.25], t * 2) : lerp3([1, 0.82, 0.25], [0.95, 0.12, 0.08], (t - 0.5) * 2);
-      colors[v * 4] = hr; colors[v * 4 + 1] = hg; colors[v * 4 + 2] = hb; colors[v * 4 + 3] = 1;
-    }
-    this.mesh.updateVerticesData(VertexBuffer.ColorKind, colors, false, false);
-    this.mesh.refreshBoundingInfo();
 
-    if (this.hasNodeCloud && this.nodeCloud.isEnabled()) {
+    if (nodesOn) {
+      this.paintNodeCloud();
       this.nodeCloud.updateVerticesData(VertexBuffer.PositionKind, Float32Array.from(this.body.x), false, false);
+      this.nodeCloud.updateVerticesData(VertexBuffer.ColorKind, this.nodeColors, false, false);
       this.nodeCloud.refreshBoundingInfo();
+    }
+  }
+
+  private paintNodeCloud(): void {
+    const { active, inBox, clipEnabled } = this.body;
+    const col = this.nodeColors;
+    for (let k = 0; k < this.body.n; k++) {
+      const c = clipEnabled && !inBox[k] ? NODE_OUTSIDE : active[k] ? NODE_ACTIVE : NODE_FROZEN;
+      col[k * 4] = c[0]; col[k * 4 + 1] = c[1]; col[k * 4 + 2] = c[2]; col[k * 4 + 3] = 1;
     }
   }
 }

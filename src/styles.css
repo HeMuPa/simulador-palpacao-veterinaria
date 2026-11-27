@@ -40,6 +40,33 @@ html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
 #hud-bar-fill { height: 100%; width: 0; background: linear-gradient(90deg, var(--ok), var(--accent-2), var(--accent)); }
 #hud-depth { color: var(--muted); font-variant-numeric: tabular-nums; }
 
+#hud-organs {
+  margin-top: 10px; padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+#hud-organs-title { color: var(--muted); font-size: 12px; }
+#hud-organs-max {
+  font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums;
+  margin: 2px 0 8px;
+}
+.hud-gauge { margin-bottom: 6px; }
+.hud-gauge:last-child { margin-bottom: 0; }
+.hud-gauge-label { color: var(--muted); font-size: 12px; margin-bottom: 2px; }
+.hud-gauge.peak .hud-gauge-label { color: var(--accent-2); }
+.hud-gauge-row { display: flex; align-items: center; gap: 8px; }
+.hud-gauge-bar {
+  flex: 1; height: 6px; border-radius: 3px;
+  background: var(--panel-2); overflow: hidden;
+}
+.hud-gauge-fill {
+  height: 100%; width: 0;
+  background: linear-gradient(90deg, var(--ok), var(--accent-2), var(--accent));
+}
+.hud-gauge.peak .hud-gauge-fill { background: var(--accent-2); }
+.hud-gauge-value {
+  width: 54px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px;
+}
+
 #help {
   position: absolute; left: 16px; bottom: 16px; right: 16px; max-width: 560px;
   padding: 8px 12px; border-radius: 8px; color: var(--muted);
@@ -98,4 +125,6 @@ button:hover, select:hover { border-color: var(--accent); }
   #panel { width: 100%; border-left: none; border-top: 1px solid var(--border); }
   #hud { width: 210px; }
   #hud-force { font-size: 24px; }
+  #hud-organs-max { font-size: 16px; }
+  .hud-gauge-value { width: 48px; font-size: 11px; }
 }
