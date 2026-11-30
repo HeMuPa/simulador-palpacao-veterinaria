@@ -32,6 +32,7 @@ export interface ClipRange {
 }
 
 const num = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+const hz = (v: number) => `${num(v, 2)} Hz`;
 const kPa = (v: number) => `${num(v / 1000, v < 10000 ? 2 : 1)} kPa`;
 const pct = (v: number) => `${Math.round(v * 100)}%`;
 const newton = (v: number) => `${num(v, 1)} N`;
@@ -64,6 +65,12 @@ const BLADDER_SLIDERS: SliderSpec[] = [
 const PROBE_SLIDERS: SliderSpec[] = [
   { key: 'gain', label: 'Sensibilidade', min: 0.25, max: 4, step: 0.05, format: (v) => `× ${num(v, 2)}`,
     hint: 'Quanto o dedo virtual anda quando você move o dedo real.' },
+  { key: 'minCutoff', label: 'Corte em repouso', min: 0.1, max: 10, log: true, format: hz,
+    hint: 'Filtro 1€. Mais baixo: mão parada mais estável. Mais alto: já reage a um movimento pequeno.' },
+  { key: 'beta', label: 'Resposta ao movimento', min: 0, max: 30, step: 0.1, format: (v) => num(v, 1),
+    hint: 'Quanto o filtro abre quando a mão anda. Alto: acompanha rápido; baixo: o gesto também sai suave.' },
+  { key: 'dCutoff', label: 'Corte da velocidade', min: 0.1, max: 10, log: true, format: hz,
+    hint: 'Suavização da velocidade usada pelo filtro 1€. Quase nunca precisa mudar (1 Hz).' },
   { key: 'radiusMm', label: 'Raio do dedo', min: 3, max: 10, step: 0.5, format: (v) => `${num(v, 1)} mm` },
   { key: 'maxDepthMm', label: 'Profundidade máxima', min: 2, max: 15, step: 0.5, format: (v) => `${num(v, 1)} mm`,
     hint: 'Escala do eixo X do gráfico força × profundidade.' },

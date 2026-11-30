@@ -1,4 +1,5 @@
 import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
+import { OneEuro3 } from './oneEuro';
 
 /** Ponta do indicador (MediaPipe Hands). */
 export const INDEX_TIP = 8;
@@ -26,11 +27,24 @@ export class HandTracker {
   status: HandStatus = 'idle';
   errorDetail = '';
 
+  /** Filtro 1€ (Hz / adimensional). Coordenadas normalizadas da ponta. */
+  minCutoff = 1;
+  beta = 8;
+  dCutoff = 1;
+
   private landmarker: HandLandmarker | null = null;
   private lastVideoTime = -1;
   private stream: MediaStream | null = null;
+  private readonly tipFilter = new OneEuro3();
+  private readonly filteredTip: Fingertip = { x: 0, y: 0, z: 0 };
 
   constructor(readonly video: HTMLVideoElement) {}
+
+  setFilterParams(minCutoff: number, beta: number, dCutoff: number): void {
+    if (Number.isFinite(minCutoff) && minCutoff > 0) this.minCutoff = minCutoff;
+    if (Number.isFinite(beta) && beta >= 0) this.beta = beta;
+    if (Number.isFinite(dCutoff) && dCutoff > 0) this.dCutoff = dCutoff;
+  }
 
   async start(): Promise<void> {
     this.status = 'requesting';
@@ -74,11 +88,22 @@ export class HandTracker {
       if (!hand?.length) {
         this.landmarks = null;
         this.fingertip = null;
+        this.tipFilter.reset();
         return;
       }
       this.landmarks = hand;
       const tip = hand[INDEX_TIP];
-      this.fingertip = tip ? { x: tip.x, y: tip.y, z: tip.z } : null;
+      if (!tip) {
+        this.fingertip = null;
+        this.tipFilter.reset();
+        return;
+      }
+      this.tipFilter.filter(
+        tip.x, tip.y, tip.z, performance.now() * 0.001,
+        this.minCutoff, this.beta, this.dCutoff,
+        this.filteredTip,
+      );
+      this.fingertip = this.filteredTip;
     } catch {
       // quadro inválido (vídeo ainda sem pixels, timestamp repetido, etc.)
     }

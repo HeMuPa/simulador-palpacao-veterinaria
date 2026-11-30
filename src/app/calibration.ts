@@ -13,6 +13,21 @@ export interface UpdateBox {
   maxZ: number;
 }
 
+/**
+ * Dedo virtual. `minCutoff` / `beta` / `dCutoff` são o filtro 1€ na ponta
+ * MediaPipe (coordenadas normalizadas 0–1); `beta` daqui não é o da lei do tecido.
+ */
+export interface ProbeParams {
+  radiusMm: number;
+  maxDepthMm: number;
+  activationRadiusMm: number;
+  activationHeightMm: number;
+  gain: number;
+  minCutoff: number;
+  beta: number;
+  dCutoff: number;
+}
+
 /** Tudo o que o painel de calibração controla. É o que vai no JSON exportado. */
 export interface Calibration {
   version: 1;
@@ -20,7 +35,7 @@ export interface Calibration {
   bladder: BladderParams;
   fill: TissueParams;
   skin: TissueParams;
-  probe: { radiusMm: number; maxDepthMm: number; activationRadiusMm: number; activationHeightMm: number; gain: number };
+  probe: ProbeParams;
   /** Ausente = volume inteiro. Preenchida no arranque a partir da AABB de repouso. */
   bounds?: UpdateBox;
 }
@@ -34,7 +49,10 @@ export function defaultCalibration(): Calibration {
     bladder: { ...DEFAULT_BLADDER },
     fill: { ...DEFAULT_FILL },
     skin: { ...DEFAULT_SKIN },
-    probe: { radiusMm: 6, maxDepthMm: 10, activationRadiusMm: 40, activationHeightMm: 50, gain: 1 },
+    probe: {
+      radiusMm: 6, maxDepthMm: 10, activationRadiusMm: 40, activationHeightMm: 50, gain: 1,
+      minCutoff: 1, beta: 8, dCutoff: 1,
+    },
   };
 }
 

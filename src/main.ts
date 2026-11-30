@@ -184,16 +184,17 @@ async function main(): Promise<void> {
   const palpation = new Palpation(scene, body, catMesh);
   clinic.shadows.transparencyShadow = true;
   clinic.shadows.addShadowCaster(palpation.probeMesh);
-  const applyProbe = () => {
-    palpation.radius = cal.probe.radiusMm / 1000;
-    body.activationRadius = (cal.probe.activationRadiusMm ?? 40) / 1000;
-    body.activationHeight = (cal.probe.activationHeightMm ?? 50) / 1000;
-  };
-  applyProbe();
 
   const video = document.getElementById('hand-video') as HTMLVideoElement;
   const overlay = document.getElementById('hand-overlay') as HTMLCanvasElement;
   const tracker = new HandTracker(video);
+  const applyProbe = () => {
+    palpation.radius = cal.probe.radiusMm / 1000;
+    body.activationRadius = (cal.probe.activationRadiusMm ?? 40) / 1000;
+    body.activationHeight = (cal.probe.activationHeightMm ?? 50) / 1000;
+    tracker.setFilterParams(cal.probe.minCutoff, cal.probe.beta, cal.probe.dCutoff);
+  };
+  applyProbe();
   const handDebug = new HandDebugView(video, overlay);
   const handRight = new Vector3();
   const handUp = new Vector3();
