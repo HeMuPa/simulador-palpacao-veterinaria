@@ -24,7 +24,7 @@ const fmt = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractio
 
 /** Metros no plano da vista para um deslocamento de 1 quadro (ganho 1). */
 const HAND_XY_SCALE = 0.14;
-/** Metros ao longo da vista para Δz MediaPipe = 1 (ganho 1). */
+/** Metros ao longo da vista para ρ − 1 = 1 (mão ~2× maior no quadro, ganho 1). */
 const HAND_Z_SCALE = 0.28;
 /** Folga extra além do raio visual, para o centro do dedo ficar fora da pele (m). */
 const HAND_REST_GAP = 0.01;

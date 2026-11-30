@@ -157,6 +157,8 @@ export class Panel {
     this.probeBody = el('div', { class: 'section-body' });
     probeSection.append(
       this.handStatus,
+      el('div', { class: 'hint' },
+        'A profundidade usa o tamanho da palma (marcos 0, 5 e 17), não o Z do MediaPipe. Recentrar com a palma virada para a câmera.'),
       this.probeBody,
       el('div', { class: 'buttons' }, button('Recentrar', () => this.cb.onRecenter())),
     );

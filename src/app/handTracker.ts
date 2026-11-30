@@ -3,6 +3,18 @@ import { OneEuro3 } from './oneEuro';
 
 /** Ponta do indicador (MediaPipe Hands). */
 export const INDEX_TIP = 8;
+export const WRIST = 0;
+export const INDEX_MCP = 5;
+export const PINKY_MCP = 17;
+/** Palma rígida: punho–indicador, punho–mínimo, largura da palma. */
+export const PALM_EDGES = [
+  [WRIST, INDEX_MCP],
+  [WRIST, PINKY_MCP],
+  [INDEX_MCP, PINKY_MCP],
+] as const;
+
+/** Abaixo disto um comprimento de Recentrar não entra no máx. das razões. */
+export const MIN_PALM_SPAN_PX = 2;
 
 const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm';
 const MODEL_PATH =
@@ -18,7 +30,8 @@ export interface Fingertip {
 
 /**
  * Webcam + HandLandmarker. `detect()` só roda quando o relógio do vídeo avança.
- * Origem (recenter) é a ponta do indicador no instante do alinhamento.
+ * Origem (recenter) é a ponta do indicador e os três vãos da palma nesse instante.
+ * `fingertip.z` é 1 − ρ, com ρ = máx. das razões de vão (aproxima Z₀/Z).
  */
 export class HandTracker {
   landmarks: NormalizedLandmark[] | null = null;
@@ -27,7 +40,7 @@ export class HandTracker {
   status: HandStatus = 'idle';
   errorDetail = '';
 
-  /** Filtro 1€ (Hz / adimensional). Coordenadas normalizadas da ponta. */
+  /** Filtro 1€ (Hz / adimensional). Coordenadas normalizadas da ponta e vãos em px. */
   minCutoff = 1;
   beta = 8;
   dCutoff = 1;
@@ -36,7 +49,10 @@ export class HandTracker {
   private lastVideoTime = -1;
   private stream: MediaStream | null = null;
   private readonly tipFilter = new OneEuro3();
+  private readonly spanFilter = new OneEuro3();
   private readonly filteredTip: Fingertip = { x: 0, y: 0, z: 0 };
+  private readonly filteredSpans = { x: 0, y: 0, z: 0 };
+  private restSpans: [number, number, number] | null = null;
 
   constructor(readonly video: HTMLVideoElement) {}
 
@@ -86,33 +102,50 @@ export class HandTracker {
       const result = lm.detectForVideo(this.video, performance.now());
       const hand = result.landmarks[0];
       if (!hand?.length) {
-        this.landmarks = null;
-        this.fingertip = null;
-        this.tipFilter.reset();
+        this.dropHand();
         return;
       }
       this.landmarks = hand;
       const tip = hand[INDEX_TIP];
-      if (!tip) {
-        this.fingertip = null;
-        this.tipFilter.reset();
+      const spans = palmSpansPx(hand, this.video.videoWidth, this.video.videoHeight);
+      if (!tip || !spans) {
+        this.dropHand();
         return;
       }
+      const t = performance.now() * 0.001;
       this.tipFilter.filter(
-        tip.x, tip.y, tip.z, performance.now() * 0.001,
+        tip.x, tip.y, 0, t,
         this.minCutoff, this.beta, this.dCutoff,
         this.filteredTip,
       );
+      this.spanFilter.filter(
+        spans[0], spans[1], spans[2], t,
+        this.minCutoff, this.beta, this.dCutoff,
+        this.filteredSpans,
+      );
+      const rho = this.restSpans
+        ? palmScaleRatio(
+          [this.filteredSpans.x, this.filteredSpans.y, this.filteredSpans.z],
+          this.restSpans,
+        )
+        : 1;
+      this.filteredTip.z = 1 - rho;
       this.fingertip = this.filteredTip;
     } catch {
       // quadro inválido (vídeo ainda sem pixels, timestamp repetido, etc.)
     }
   }
 
-  /** Define a ponta atual como origem. Falso se não houver mão. */
+  /** Define a ponta e os vãos da palma atuais como origem. Falso se não houver mão. */
   recenter(): boolean {
     if (!this.fingertip) return false;
-    this.origin = { ...this.fingertip };
+    const spans: [number, number, number] = [
+      this.filteredSpans.x, this.filteredSpans.y, this.filteredSpans.z,
+    ];
+    if (!spans.every((s) => s >= MIN_PALM_SPAN_PX)) return false;
+    this.restSpans = spans;
+    this.filteredTip.z = 0;
+    this.origin = { x: this.fingertip.x, y: this.fingertip.y, z: 0 };
     return true;
   }
 
@@ -147,6 +180,13 @@ export class HandTracker {
     }
   }
 
+  private dropHand(): void {
+    this.landmarks = null;
+    this.fingertip = null;
+    this.tipFilter.reset();
+    this.spanFilter.reset();
+  }
+
   private stopStream(): void {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;
@@ -156,8 +196,8 @@ export class HandTracker {
 
 /**
  * Deslocamento espelhado (selfie): +x direita da tela, +y para cima, +z para
- * dentro da cena (mão se aproximando da webcam). Valores em fração do quadro,
- * já multiplicados pelo ganho.
+ * dentro da cena (mão se aproximando da webcam). x/y em fração do quadro;
+ * z é ρ − 1 (ρ = máx. das razões de vão da palma). Já multiplicados pelo ganho.
  */
 export function fingertipDelta(tip: Fingertip, origin: Fingertip, gain: number): Fingertip {
   return {
@@ -165,4 +205,45 @@ export function fingertipDelta(tip: Fingertip, origin: Fingertip, gain: number):
     y: (origin.y - tip.y) * gain,
     z: (origin.z - tip.z) * gain,
   };
+}
+
+/** Distância em pixels entre dois landmarks normalizados (x,y ∈ [0,1]). */
+export function pixelSpan(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  width: number,
+  height: number,
+): number {
+  return Math.hypot((a.x - b.x) * width, (a.y - b.y) * height);
+}
+
+export function palmSpansPx(
+  hand: readonly { x: number; y: number }[],
+  width: number,
+  height: number,
+): [number, number, number] | null {
+  if (!(width > 0 && height > 0)) return null;
+  const out: [number, number, number] = [0, 0, 0];
+  for (let i = 0; i < PALM_EDGES.length; i++) {
+    const [ia, ib] = PALM_EDGES[i]!;
+    const a = hand[ia], b = hand[ib];
+    if (!a || !b) return null;
+    out[i] = pixelSpan(a, b, width, height);
+  }
+  return out;
+}
+
+/**
+ * Razão de escala aparente: máximo de s/s₀. Arestas encurtadas pela perspectiva
+ * caem abaixo das outras e são rejeitadas.
+ */
+export function palmScaleRatio(spans: readonly number[], rest: readonly number[]): number {
+  let rho = 0;
+  const n = Math.min(spans.length, rest.length);
+  for (let i = 0; i < n; i++) {
+    const s0 = rest[i]!;
+    if (s0 < MIN_PALM_SPAN_PX) continue;
+    rho = Math.max(rho, spans[i]! / s0);
+  }
+  return rho > 0 ? rho : 1;
 }
