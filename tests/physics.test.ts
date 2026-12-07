@@ -127,9 +127,9 @@ describe('ancoras do tronco', () => {
     expect(rim.length).toBeGreaterThan(0);
     pressCurve(body, [4 * MM], 0.006, 80);
     for (const k of rim) {
-      expect(body.x[k * 3]).toBeCloseTo(body.xRest[k * 3], 12);
-      expect(body.x[k * 3 + 1]).toBeCloseTo(body.xRest[k * 3 + 1], 12);
-      expect(body.x[k * 3 + 2]).toBeCloseTo(body.xRest[k * 3 + 2], 12);
+      expect(body.x[k * 3]).toBeCloseTo(body.xRest[k * 3], 5);
+      expect(body.x[k * 3 + 1]).toBeCloseTo(body.xRest[k * 3 + 1], 5);
+      expect(body.x[k * 3 + 2]).toBeCloseTo(body.xRest[k * 3 + 2], 5);
     }
   });
 });
@@ -214,9 +214,9 @@ describe('nós pendurados', () => {
       const mo = h.masters[i] * 3, w = h.weights[i];
       pred[0] += w * body.x[mo]; pred[1] += w * body.x[mo + 1]; pred[2] += w * body.x[mo + 2];
     }
-    expect(body.x[o]).toBeCloseTo(pred[0], 12);
-    expect(body.x[o + 1]).toBeCloseTo(pred[1], 12);
-    expect(body.x[o + 2]).toBeCloseTo(pred[2], 12);
+    expect(body.x[o]).toBeCloseTo(pred[0], 5);
+    expect(body.x[o + 1]).toBeCloseTo(pred[1], 5);
+    expect(body.x[o + 2]).toBeCloseTo(pred[2], 5);
     // o escravo está no envelope convexo da face (média = está no paralelepípedo da face)
     const mins = [Infinity, Infinity, Infinity], maxs = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < 4; i++) {
@@ -295,7 +295,7 @@ describe('contato na pele', () => {
     for (let s = 0; s < 200; s++) body.step();
     let maxMove = 0;
     for (let i = 0; i < body.x.length; i++) maxMove = Math.max(maxMove, Math.abs(body.x[i] - body.xRest[i]));
-    expect(maxMove).toBeLessThan(1e-9);
+    expect(maxMove).toBeLessThan(1e-6);
   });
 
   it('a força cresce com a profundidade', () => {
@@ -499,7 +499,7 @@ describe('caixa de atualização', () => {
       const o = k * 3;
       if (body.xRest[o] < mid) {
         expect(body.active[k]).toBe(0);
-        expect(body.x[o]).toBeCloseTo(body.xRest[o], 12);
+        expect(body.x[o]).toBeCloseTo(body.xRest[o], 5);
         outside++;
       } else {
         expect(body.active[k]).toBe(1);

@@ -7,6 +7,7 @@
     "assets": "node tools/prepare-assets.mjs",
     "assets:cat": "node tools/prepare-cat.mjs",
     "dev": "vite",
+    "physics:wasm": "node tools/build-kernels.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run --exclude tests/calibration.test.ts",

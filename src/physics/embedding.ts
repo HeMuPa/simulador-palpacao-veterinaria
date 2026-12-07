@@ -59,7 +59,7 @@ export class Embedding {
   }
 
   /** Posições deformadas dos vértices a partir das posições dos nós. */
-  apply(x: Float64Array, out: Float32Array, clip?: ClipBox): void {
+  apply(x: ArrayLike<number>, out: Float32Array, clip?: ClipBox): void {
     const { nodes, weights, bind } = this;
     for (let v = 0; v < this.vertexCount; v++) {
       if (nodes[v * 4] < 0 || outsideClip(bind, v, clip)) {

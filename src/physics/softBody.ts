@@ -2,6 +2,7 @@ import { springForce, springMaxSlope } from './springForce';
 import { k2From, type AbdomenMaterials, type TissueParams } from './params';
 import { REGION, REGIONS, type Topology } from './gridTopology';
 import { RestHash } from './spatialHash';
+import { ptr, tryCreateSimdRuntime, type SimdRuntime } from './native/runtime';
 
 /** Passo de tempo fixo da física (s). 40 subpassos por quadro a 60 fps. */
 export const DT = 1 / 2400;
@@ -39,15 +40,19 @@ export interface Probe {
  * aumentada até m ≥ K·dt² ("mass scaling"). Isso torna a resposta quase estática,
  * o que combina com a palpação lenta (o artigo não achou dependência da velocidade).
  * As forças de equilíbrio não dependem da massa.
+ *
+ * O passo corre em WASM com SIMD f32x4 (quatro molas/tetraedros) quando o
+ * ambiente oferece; senão usa os mesmos laços em TypeScript. Estado da física
+ * em float32 para casar com os kernels.
  */
 export class SoftBody {
   readonly topo: Topology;
   readonly n: number;
-  readonly x: Float64Array;
-  readonly v: Float64Array;
-  readonly f: Float64Array;
+  readonly x: Float32Array;
+  readonly v: Float32Array;
+  readonly f: Float32Array;
   /** Posições de repouso. O enchimento da bexiga não as altera. */
-  readonly xRest: Float64Array;
+  readonly xRest: Float32Array;
   readonly fixed: Uint8Array;
   readonly probe: Probe = { active: false, center: [0, 0, 0], radius: 0.006, axis: [0, 1, 0] };
   /** Força total que o tecido faz no dedo (N, vetor). */
@@ -56,7 +61,9 @@ export class SoftBody {
    * Força resultante transmitida a cada região neste passo (N).
    * Só rins e bexiga: molas e tetraedros na interface com fill/pele.
    */
-  readonly organForce = new Float64Array(REGIONS.length);
+  readonly organForce: Float32Array;
+  /** 1 se o passo corre nos kernels WASM SIMD. */
+  readonly usesSimd: boolean;
 
   /** Cópia dos parâmetros da pele (contato); use regionParams para o resto. */
   params: TissueParams;
@@ -82,17 +89,22 @@ export class SoftBody {
   /** 1 = o nó de repouso está dentro da caixa. */
   readonly inBox: Uint8Array;
 
-  private readonly restLen: Float64Array;
+  private readonly restLen: Float32Array;
   /** Volume de repouso de cada tetraedro (todos orientados com volume > 0). */
-  private readonly tetRest: Float64Array;
-  private readonly mass: Float64Array;
-  private readonly damp: Float64Array;
+  private readonly tetRest: Float32Array;
+  private readonly tetKv: Float32Array;
+  private readonly mass: Float32Array;
+  private readonly damp: Float32Array;
+  private readonly supportK: Float32Array;
   private readonly nodeVolume: Float64Array;
   /** Número de faces de contorno de cada nó (limita a rigidez de contato). */
   private readonly faceCount: Uint8Array;
-  private readonly springK1: Float64Array;
-  private readonly springK2: Float64Array;
-  private readonly springEps: Float64Array;
+  private readonly springK1: Float32Array;
+  private readonly springK2: Float32Array;
+  private readonly springEps: Float32Array;
+  private readonly simd: SimdRuntime | null;
+  /** A lista compacta da ilha ainda coincide com `active`. */
+  private islandReady = false;
   private quietFrames = 0;
   private readonly restHash: RestHash;
   private allActive = true;
@@ -117,7 +129,7 @@ export class SoftBody {
   private readonly inCyl: Uint8Array;
   private inCylValid = false;
   /** Acúmulo da força de interface por região (3 componentes × REGIONS). */
-  private readonly organAcc = new Float64Array(REGIONS.length * 3);
+  private readonly organAcc: Float32Array;
 
   // Pressão interna e força da urina (bexiga)
   private readonly usePressure: boolean;
@@ -131,27 +143,57 @@ export class SoftBody {
   constructor(topo: Topology, materials: AbdomenMaterials, fixed: Uint8Array) {
     this.topo = topo;
     this.n = topo.nodeCount;
-    this.x = Float64Array.from(topo.rest);
-    this.v = new Float64Array(this.n * 3);
-    this.f = new Float64Array(this.n * 3);
-    this.xRest = Float64Array.from(topo.rest);
-    this.fixed = fixed;
-    this.restLen = new Float64Array(topo.springA.length);
-    this.tetRest = new Float64Array(topo.tets.length / 4);
-    this.mass = new Float64Array(this.n);
-    this.damp = new Float64Array(this.n);
+    const simd = tryCreateSimdRuntime(topo, fixed);
+    this.simd = simd;
+    this.usesSimd = simd !== null;
+    if (simd) {
+      this.x = simd.x;
+      this.v = simd.v;
+      this.f = simd.f;
+      this.xRest = simd.xRest;
+      this.fixed = simd.fixed;
+      this.restLen = simd.restLen;
+      this.tetRest = simd.tetRest;
+      this.tetKv = simd.tetKv;
+      this.mass = simd.mass;
+      this.damp = simd.damp;
+      this.supportK = simd.supportK;
+      this.springK1 = simd.springK1;
+      this.springK2 = simd.springK2;
+      this.springEps = simd.springEps;
+      this.active = simd.active;
+      this.inBox = simd.inBox;
+      this.islandSprings = simd.islandSprings;
+      this.islandTets = simd.islandTets;
+      this.organForce = simd.organForce;
+      this.organAcc = simd.organAcc;
+    } else {
+      this.x = Float32Array.from(topo.rest);
+      this.v = new Float32Array(this.n * 3);
+      this.f = new Float32Array(this.n * 3);
+      this.xRest = Float32Array.from(topo.rest);
+      this.fixed = fixed;
+      this.restLen = new Float32Array(topo.springA.length);
+      this.tetRest = new Float32Array(topo.tets.length / 4);
+      this.tetKv = new Float32Array(topo.tets.length / 4);
+      this.mass = new Float32Array(this.n);
+      this.damp = new Float32Array(this.n);
+      this.supportK = new Float32Array(this.n);
+      this.springK1 = new Float32Array(topo.springA.length);
+      this.springK2 = new Float32Array(topo.springA.length);
+      this.springEps = new Float32Array(topo.springA.length);
+      this.active = new Uint8Array(this.n).fill(1);
+      this.inBox = new Uint8Array(this.n).fill(1);
+      this.islandSprings = new Uint32Array(topo.springA.length);
+      this.islandTets = new Uint32Array(topo.tets.length / 4);
+      this.organForce = new Float32Array(REGIONS.length);
+      this.organAcc = new Float32Array(REGIONS.length * 3);
+    }
     this.nodeVolume = new Float64Array(this.n);
-    this.springK1 = new Float64Array(topo.springA.length);
-    this.springK2 = new Float64Array(topo.springA.length);
-    this.springEps = new Float64Array(topo.springA.length);
-    this.active = new Uint8Array(this.n).fill(1);
     this.touched = new Uint8Array(this.n);
     this.inCyl = new Uint8Array(this.n);
-    this.inBox = new Uint8Array(this.n).fill(1);
     this.activeCount = this.n;
     this.restHash = new RestHash(topo.rest, Math.max(topo.maxH * 2, topo.h0 * 4));
-    this.islandSprings = new Uint32Array(topo.springA.length);
-    this.islandTets = new Uint32Array(topo.tets.length / 4);
     this.usePressure = topo.bladderFaces.length > 0;
     this.regionParams = [
       { ...materials.kidney },
@@ -255,6 +297,7 @@ export class SoftBody {
     this.activeCount = n;
     this.allActive = n >= this.n;
     this.bladderActive = bladder || this.allActive;
+    this.islandReady = false;
     this.rebuildIsland();
   }
 
@@ -278,12 +321,18 @@ export class SoftBody {
   }
 
   /** Volume fechado pelas faces de contorno do abdômen (m³). */
-  volume(pos: Float64Array = this.x): number {
+  volume(pos: ArrayLike<number> = this.x): number {
     return surfaceVolume(pos, this.topo.boundaryFaces);
   }
 
   /** Volume atual dos tetraedros da bexiga (m³). */
-  bladderVolume(pos: Float64Array = this.x): number {
+  bladderVolume(pos: ArrayLike<number> = this.x): number {
+    const simd = this.simd;
+    if (simd && pos === this.x) {
+      return simd.exports.bladder_volume(
+        ptr(simd.x), ptr(simd.tets), ptr(simd.tetRegion), this.tetRest.length,
+      );
+    }
     const { tets, tetRegion } = this.topo;
     let vol = 0;
     for (let t = 0; t < tetRegion.length; t++) {
@@ -308,8 +357,79 @@ export class SoftBody {
   /** Um subpasso: forças (eq. 1 + apoio + pressão + dedo) e integração (eq. 2). */
   step(): void {
     this.updateActiveSet();
+    if (this.simd) this.stepSimd();
+    else this.stepJs();
+  }
+
+  private stepSimd(): void {
+    const s = this.simd!;
+    const k = s.exports;
+    const { allActive } = this;
+    k.zero_f32(ptr(this.f), this.f.length);
+    k.zero_f32(ptr(this.organAcc), this.organAcc.length);
+
+    const nSprings = allActive ? this.restLen.length : this.islandSpringCount;
+    k.add_springs(
+      ptr(s.x), ptr(s.f), ptr(s.springA), ptr(s.springB),
+      ptr(s.restLen), ptr(s.springK1), ptr(s.springK2), ptr(s.springEps),
+      ptr(s.nodeRegion), ptr(s.organAcc),
+      ptr(s.islandSprings), nSprings, allActive ? 0 : 1,
+    );
+    const nTets = allActive ? this.tetRest.length : this.islandTetCount;
+    k.add_tets(
+      ptr(s.x), ptr(s.f), ptr(s.tets), ptr(s.tetRest), ptr(s.tetKv),
+      ptr(s.tetRegion), ptr(s.nodeRegion), ptr(s.organAcc),
+      ptr(s.islandTets), nTets, allActive ? 0 : 1,
+    );
+    k.commit_organ_force(ptr(s.organAcc), ptr(s.organForce));
+    k.add_support(
+      ptr(s.x), ptr(s.xRest), ptr(s.f), ptr(s.supportK),
+      ptr(s.active), allActive ? 1 : 0, this.n,
+    );
+
+    if (this.bladderActive && this.usePressure && this.pressureStiffness > 0) {
+      const vol = k.bladder_volume(ptr(s.x), ptr(s.tets), ptr(s.tetRegion), this.tetRest.length);
+      const P = (this.pressureStiffness * (this.targetVolume - vol)) / this.targetVolume;
+      k.add_body_faces(ptr(s.x), ptr(s.f), ptr(s.bladderFaces), ptr(s.xRest), this.urethraY, P, s.bladderFaces.length);
+    }
+    if (this.bladderActive && this.usePressure && this.urineForce !== 0) {
+      const area = k.body_area(ptr(s.x), ptr(s.bladderFaces), ptr(s.xRest), this.urethraY, s.bladderFaces.length);
+      if (area >= 1e-12) {
+        k.add_body_faces(
+          ptr(s.x), ptr(s.f), ptr(s.bladderFaces), ptr(s.xRest),
+          this.urethraY, this.urineForce / area, s.bladderFaces.length,
+        );
+      }
+    }
+
+    if (this.probe.active) {
+      const [cx, cy, cz] = this.probe.center;
+      const radius = this.probe.radius;
+      const kc = CONTACT_FACTOR * this.regionParams[REGION.skin].k1 * this.topo.contactH;
+      const cull = (radius + 2 * this.topo.maxH) ** 2;
+      k.add_probe(
+        ptr(s.x), ptr(s.f), ptr(s.boundaryFaces), s.boundaryFaces.length,
+        cx, cy, cz, radius, kc, cull, ptr(s.reaction),
+      );
+      this.reaction[0] = s.reaction[0];
+      this.reaction[1] = s.reaction[1];
+      this.reaction[2] = s.reaction[2];
+    } else {
+      this.reaction[0] = this.reaction[1] = this.reaction[2] = 0;
+    }
+
+    this.scatterHangingForces();
+    k.integrate(
+      ptr(s.x), ptr(s.v), ptr(s.f), ptr(s.xRest), ptr(s.mass), ptr(s.damp),
+      ptr(s.fixed), ptr(s.inBox), ptr(s.active), ptr(s.isHanging),
+      this.clipEnabled ? 1 : 0, allActive ? 1 : 0, DT, this.n,
+    );
+    this.followHanging();
+  }
+
+  private stepJs(): void {
     const { x, v, f, xRest, fixed, restLen, mass, damp, active, allActive } = this;
-    const { isHanging, hanging } = this.topo;
+    const { isHanging } = this.topo;
     f.fill(0);
     this.organAcc.fill(0);
 
@@ -323,11 +443,9 @@ export class SoftBody {
     this.addTetVolume();
     this.commitOrganForce();
 
-    const nodeH = this.topo.nodeH, nodeRegion = this.topo.nodeRegion;
     for (let k = 0; k < this.n; k++) {
       if (!allActive && !active[k]) continue;
-      if (isHanging[k]) continue;
-      const ks = this.regionParams[nodeRegion[k]].support * nodeH[k];
+      const ks = this.supportK[k];
       if (ks <= 0) continue;
       const o = k * 3;
       f[o] -= ks * (x[o] - xRest[o]);
@@ -357,7 +475,12 @@ export class SoftBody {
         x[o + c] += DT * v[o + c];
       }
     }
-    for (const h of hanging) {
+    this.followHanging();
+  }
+
+  private followHanging(): void {
+    const { x, v, fixed, active, allActive } = this;
+    for (const h of this.topo.hanging) {
       if (fixed[h.node] || (this.clipEnabled && !this.inBox[h.node])) continue;
       if (!allActive) {
         let live = active[h.node];
@@ -469,6 +592,7 @@ export class SoftBody {
       this.bladderActive = bladder || this.allActive;
     }
     this.lastProbeCx = NaN;
+    this.islandReady = false;
     this.rebuildIsland();
   }
 
@@ -535,6 +659,7 @@ export class SoftBody {
     this.v.fill(0);
     this.awake = false;
     this.quietFrames = SLEEP_FRAMES;
+    this.islandReady = false;
     this.rebuildIsland();
   }
 
@@ -544,25 +669,38 @@ export class SoftBody {
    */
   private applyRestGatedActive(): void {
     const { x, xRest, inCyl, touched, active, inBox, clipEnabled } = this;
-    active.fill(0);
+    let changed = 0;
     for (let k = 0; k < this.n; k++) {
-      if (clipEnabled && !inBox[k]) continue;
-      if (inCyl[k]) { active[k] = 1; continue; }
-      if (!touched[k]) continue;
-      const o = k * 3;
-      const dx = x[o] - xRest[o], dy = x[o + 1] - xRest[o + 1], dz = x[o + 2] - xRest[o + 2];
-      if (dx * dx + dy * dy + dz * dz > REST_SLEEP_DIST2) active[k] = 1;
+      let v = 0;
+      if (!(clipEnabled && !inBox[k])) {
+        if (inCyl[k]) v = 1;
+        else if (touched[k]) {
+          const o = k * 3;
+          const dx = x[o] - xRest[o], dy = x[o + 1] - xRest[o + 1], dz = x[o + 2] - xRest[o + 2];
+          if (dx * dx + dy * dy + dz * dz > REST_SLEEP_DIST2) v = 1;
+        }
+      }
+      changed |= active[k] ^ v;
+      active[k] = v;
     }
     for (const h of this.topo.hanging) {
       if (clipEnabled && !inBox[h.node]) continue;
       if (active[h.node]) {
         for (let m = 0; m < h.nMasters; m++) {
-          if (!clipEnabled || inBox[h.masters[m]]) active[h.masters[m]] = 1;
+          if (!clipEnabled || inBox[h.masters[m]]) {
+            changed |= active[h.masters[m]] ^ 1;
+            active[h.masters[m]] = 1;
+          }
         }
       } else {
-        for (let m = 0; m < h.nMasters; m++) if (active[h.masters[m]]) { active[h.node] = 1; break; }
+        for (let m = 0; m < h.nMasters; m++) if (active[h.masters[m]]) {
+          changed |= active[h.node] ^ 1;
+          active[h.node] = 1;
+          break;
+        }
       }
     }
+    if (!changed && this.islandReady) return;
     let n = 0, bladder = false;
     const nodeRegion = this.topo.nodeRegion;
     for (let k = 0; k < this.n; k++) if (active[k]) {
@@ -579,6 +717,18 @@ export class SoftBody {
     if (this.allActive) {
       this.islandSpringCount = 0;
       this.islandTetCount = 0;
+      this.islandReady = true;
+      return;
+    }
+    const simd = this.simd;
+    if (simd) {
+      this.islandSpringCount = simd.exports.compact_springs(
+        ptr(simd.springA), ptr(simd.springB), ptr(simd.active), ptr(simd.islandSprings), simd.springA.length,
+      );
+      this.islandTetCount = simd.exports.compact_tets(
+        ptr(simd.tets), ptr(simd.active), ptr(simd.islandTets), this.tetRest.length,
+      );
+      this.islandReady = true;
       return;
     }
     const { springA, springB, tets } = this.topo;
@@ -596,6 +746,7 @@ export class SoftBody {
         this.islandTets[nt++] = t;
     }
     this.islandTetCount = nt;
+    this.islandReady = true;
   }
 
   private scatterHangingForces(): void {
@@ -621,7 +772,7 @@ export class SoftBody {
     const tets = this.topo.tets;
     const tetRegion = this.topo.tetRegion;
     const apply = (t: number) => {
-      const kv = VOLUME_FACTOR * this.regionParams[tetRegion[t]].k1;
+      const kv = this.tetKv[t];
       const i0 = tets[t * 4] * 3, i1 = tets[t * 4 + 1] * 3, i2 = tets[t * 4 + 2] * 3, i3 = tets[t * 4 + 3] * 3;
       const ax = x[i1] - x[i0], ay = x[i1 + 1] - x[i0 + 1], az = x[i1 + 2] - x[i0 + 2];
       const bx = x[i2] - x[i0], by = x[i2 + 1] - x[i0 + 1], bz = x[i2 + 2] - x[i0 + 2];
@@ -774,6 +925,10 @@ export class SoftBody {
    */
   private derive(): void {
     this.refreshSpringMaterials();
+    const tetRegion = this.topo.tetRegion;
+    for (let t = 0; t < this.tetKv.length; t++) {
+      this.tetKv[t] = VOLUME_FACTOR * this.regionParams[tetRegion[t]].k1;
+    }
     const K = new Float64Array(this.n);
     const { springA, springB, hanging, isHanging } = this.topo;
     for (let s = 0; s < this.restLen.length; s++) {
@@ -781,7 +936,7 @@ export class SoftBody {
       K[springA[s]] += slope;
       K[springB[s]] += slope;
     }
-    const tets = this.topo.tets, xr = this.xRest, tetRegion = this.topo.tetRegion;
+    const tets = this.topo.tets, xr = this.xRest;
     for (let t = 0; t < this.tetRest.length; t++) {
       const kv = VOLUME_FACTOR * this.regionParams[tetRegion[t]].k1;
       const idx = [tets[t * 4], tets[t * 4 + 1], tets[t * 4 + 2], tets[t * 4 + 3]];
@@ -820,13 +975,14 @@ export class SoftBody {
     const contact = CONTACT_FACTOR * this.regionParams[REGION.skin].k1 * this.topo.contactH;
     const nodeH = this.topo.nodeH, nodeRegion = this.topo.nodeRegion;
     for (let k = 0; k < this.n; k++) {
-      if (isHanging[k]) { this.mass[k] = 1; this.damp[k] = 0; continue; }
+      if (isHanging[k]) { this.mass[k] = 1; this.damp[k] = 0; this.supportK[k] = 0; continue; }
       const support = this.regionParams[nodeRegion[k]].support * nodeH[k];
       const kk = K[k] + support + contact * this.faceCount[k];
       const p = this.regionParams[nodeRegion[k]];
       const m = Math.max(DENSITY * this.nodeVolume[k], MASS_SAFETY * kk * DT * DT);
       this.mass[k] = m;
       this.damp[k] = 2 * p.damping * Math.sqrt(kk * m);
+      this.supportK[k] = support;
     }
   }
 
@@ -869,7 +1025,7 @@ function tissueOf(p: TissueParams): TissueParams {
   return { k1: p.k1, beta: p.beta, epsC: p.epsC, damping: p.damping, support: p.support };
 }
 
-function tetVolume(pos: Float64Array, n0: number, n1: number, n2: number, n3: number): number {
+function tetVolume(pos: ArrayLike<number>, n0: number, n1: number, n2: number, n3: number): number {
   const i0 = n0 * 3, i1 = n1 * 3, i2 = n2 * 3, i3 = n3 * 3;
   const ax = pos[i1] - pos[i0], ay = pos[i1 + 1] - pos[i0 + 1], az = pos[i1 + 2] - pos[i0 + 2];
   const bx = pos[i2] - pos[i0], by = pos[i2 + 1] - pos[i0 + 1], bz = pos[i2 + 2] - pos[i0 + 2];
@@ -877,7 +1033,7 @@ function tetVolume(pos: Float64Array, n0: number, n1: number, n2: number, n3: nu
   return (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
 }
 
-function surfaceVolume(pos: Float64Array, faces: Uint32Array): number {
+function surfaceVolume(pos: ArrayLike<number>, faces: Uint32Array): number {
   let vol = 0;
   for (let t = 0; t < faces.length; t += 3) {
     const a = faces[t] * 3, b = faces[t + 1] * 3, c = faces[t + 2] * 3;
@@ -893,7 +1049,7 @@ function surfaceVolume(pos: Float64Array, faces: Uint32Array): number {
  * (Ericson, Real-Time Collision Detection, 5.1.5). a, b, c são offsets em x.
  */
 function closestOnTriangle(
-  x: Float64Array, a: number, b: number, c: number,
+  x: Float32Array, a: number, b: number, c: number,
   px: number, py: number, pz: number, out: number[],
 ): void {
   const abx = x[b] - x[a], aby = x[b + 1] - x[a + 1], abz = x[b + 2] - x[a + 2];
