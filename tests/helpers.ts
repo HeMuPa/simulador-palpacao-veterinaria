@@ -77,18 +77,30 @@ export function bladderFillGrid(): GridData {
 
 /**
  * Pressiona o corpo com o dedo, de fora para dentro, pelo lado ventral (−Y).
+ * Ignora nós presos (rampa do tronco, patas) ao achar a superfície.
  * Retorna a força de equilíbrio (N) em cada profundidade (m).
  */
-export function pressCurve(body: SoftBody, depths: number[], radius = 0.006, settleSteps = 400): number[] {
+export function pressCurve(body: SoftBody, depths: number[], radius = 0.006, settleSteps = 400, at?: [number, number]): number[] {
   const rest = body.xRest;
-  const n = body.n;
   const centre = [0, 0, 0];
-  for (let k = 0; k < n; k++) for (let c = 0; c < 3; c++) centre[c] += rest[k * 3 + c] / n;
+  if (at) { centre[0] = at[0]; centre[2] = at[1]; }
+  else {
+    let w = 0;
+    for (const k of body.topo.surfaceNodes) {
+      if (body.fixed[k]) continue;
+      for (let c = 0; c < 3; c++) centre[c] += rest[k * 3 + c];
+      w++;
+    }
+    for (let c = 0; c < 3; c++) centre[c] /= w || 1;
+  }
   let yMin = Infinity;
-  const band = Math.max(body.topo.contactH, body.topo.h0) * 2;
-  for (let k = 0; k < n; k++) {
-    const dx = rest[k * 3] - centre[0], dz = rest[k * 3 + 2] - centre[2];
-    if (Math.hypot(dx, dz) < band) yMin = Math.min(yMin, rest[k * 3 + 1]);
+  for (const band of [body.topo.h0, 2 * body.topo.h0, 4 * body.topo.h0]) {
+    for (const k of body.topo.surfaceNodes) {
+      if (body.fixed[k]) continue;
+      const d = Math.hypot(rest[k * 3] - centre[0], rest[k * 3 + 2] - centre[2]);
+      if (d < band) yMin = Math.min(yMin, rest[k * 3 + 1]);
+    }
+    if (Number.isFinite(yMin)) break;
   }
   const normal = [0, -1, 0];
   const forces: number[] = [];

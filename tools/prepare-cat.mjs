@@ -23,14 +23,15 @@ const SRC = path.join(ROOT, 'referencias', '3d_modelling_my_cat_fripouille.glb')
 const OUT_DIR = path.join(ROOT, 'public', 'assets');
 
 // ------------------------------------------------------------- parâmetros de encaixe
-// Escala para o tronco do gato ficar do tamanho da pele do modelo de órgãos. u0 põe a frente
-// das coxas atrás da bexiga e d0 alinha a altura. O Fripouille tem pernas longas, então a
-// altura é reduzida um pouco mais que o comprimento.
+// Escala para o tronco do gato ficar do tamanho da pele do modelo de órgãos. u0 desloca o
+// gato no eixo longo (valores maiores → órgãos mais caudais). d0 alinha a altura.
+// O Fripouille tem pernas longas, então a altura é reduzida um pouco mais que o comprimento.
 export const FIT = {
   scale: 0.000812,       // m por unidade do modelo (comprimento)
   scaleY: 0.000714,      // m por unidade do modelo (altura)
   scaleZ: 0.000812,      // m por unidade do modelo (largura)
-  u0: -6,                // posição (unidades do modelo, eixo longo) que vai para X = 0
+  // +8 cm caudal: o bordo da pele dos órgãos coincide com o ânus (~0,19 m).
+  u0: 92.5,              // posição (unidades do modelo, eixo longo) que vai para X = 0
   d0: 248.6,             // altura (unidades do modelo) que vai para Y = 0
 };
 
@@ -38,11 +39,11 @@ export const FIT = {
 // flancos de cada fatia em X passam a coincidir com os da pele + fur (pelagem). Peso 1 entre
 // full[0] e full[1], caindo suavemente até zero em ramp de cada lado. Vértices abaixo de
 // legHeight acima do chão (patas) não entram no perfil do gato.
-export const WRAP = { fur: 0.003, full: [-0.03, 0.17], ramp: 0.06, bin: 0.01, legHeight: 0.08 };
+export const WRAP = { fur: 0.003, full: [-0.03, 0.17], ramp: 0.06, bin: 0.01, legHeight: 0.08, mesh: false };
 // Quarto traseiro: a partir de x[0]→x[1], a metade de baixo do tronco só desce perto da linha
 // média (barriga entre as coxas); as coxas (|z| > thigh[1]) não são deformadas. band suaviza
-// a transição em altura.
-const HIND = { x: [0.09, 0.12], thigh: [0.01, 0.025], band: 0.03 };
+// a transição em altura. X deslocado com FIT.u0 (gato 8 cm cranial).
+const HIND = { x: [0.01, 0.04], thigh: [0.01, 0.025], band: 0.03 };
 const ORGANS_GLB = path.join(OUT_DIR, 'cat.glb');
 
 // Olhos: onde procurar as órbitas, em unidades do modelo (u = eixo longo, d = altura,
@@ -243,7 +244,9 @@ for (let i = 0; i < raw.length; i += 3) {
 
 const level1 = subdivide(body);
 const level2 = subdivide(level1);
-await wrapTrunk(level2.pos);
+// mesh: false — o wrap cola o tronco na pele dos órgãos; com o FIT caudal isso
+// esmagava a garupa. Física continua a usar WRAP.full para o abdômen.
+if (WRAP.mesh) await wrapTrunk(level2.pos);
 level2.nrm = Float32Array.from(level2.nrm);
 smoothNormals(level2);
 

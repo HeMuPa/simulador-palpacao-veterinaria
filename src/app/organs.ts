@@ -23,7 +23,6 @@ export const ORGAN_GROUPS: OrganGroup[] = [
   { id: 'stomach', label: 'Estômago', meshes: ['stomach'], color: Color3.FromHexString('#c98d7c'), mode: 'translucido', alpha: 0.25 },
   { id: 'intestines', label: 'Intestinos', meshes: ['intestines'], color: Color3.FromHexString('#c7a17c'), mode: 'translucido', alpha: 0.22 },
   { id: 'pancreas', label: 'Pâncreas', meshes: ['pancreas'], color: Color3.FromHexString('#dba897'), mode: 'oculto', alpha: 0.3 },
-  { id: 'vessels', label: 'Vasos', meshes: ['vessels'], color: Color3.FromHexString('#b0232a'), mode: 'translucido', alpha: 0.35 },
 ];
 
 export const DEFORMABLE_LABELS: Record<string, string> = {

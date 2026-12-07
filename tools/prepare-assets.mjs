@@ -18,7 +18,7 @@ import {
 } from './physicsGrid.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = path.join(ROOT, 'referencias', 'normal_feline_anatomy_-_digestive_system.glb');
+const SRC = path.join(ROOT, 'referencias', 'new-cat-organs.glb');
 const OUT_DIR = path.join(ROOT, 'public', 'assets');
 
 // Material de origem -> órgão de saída e alvo de triângulos para exibição
@@ -30,7 +30,6 @@ const ORGANS = {
   default_06b_Intestines_dec: { id: 'intestines', tris: 40000 },
   default_08_Stomach_UpperGI_1: { id: 'stomach', tris: 16000 },
   default_07b_Pancreas_dec: { id: 'pancreas', tris: 8000 },
-  default_01c_Blood_Volume_ab_dec: { id: 'vessels', tris: 16000 },
 };
 
 // ---------------------------------------------------------------- leitura GLB

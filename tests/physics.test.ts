@@ -179,7 +179,9 @@ describe('gato e órgãos no mesmo volume', () => {
     const organ = regionNodes(body, REGION.kidney_left);
     const skinRest = skin.map((k) => [body.x[k * 3], body.x[k * 3 + 1], body.x[k * 3 + 2]]);
     const organRest = organ.map((k) => [body.x[k * 3], body.x[k * 3 + 1], body.x[k * 3 + 2]]);
-    pressCurve(body, [5 * MM], 0.006, 200);
+    let cx = 0, cz = 0;
+    for (const k of organ) { cx += body.xRest[k * 3]; cz += body.xRest[k * 3 + 2]; }
+    pressCurve(body, [5 * MM], 0.006, 200, [cx / organ.length, cz / organ.length]);
     const move = (nodes: number[], rest: number[][]) => {
       let max = 0;
       for (let i = 0; i < nodes.length; i++) {
