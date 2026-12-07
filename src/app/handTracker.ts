@@ -1,4 +1,5 @@
 import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
+import type { P3 } from './handPlace';
 import { OneEuro3 } from './oneEuro';
 
 /** Ponta do indicador (MediaPipe Hands). */
@@ -21,6 +22,7 @@ const MODEL_PATH =
   'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
 export type HandStatus = 'idle' | 'requesting' | 'denied' | 'error' | 'running';
+export type HandSide = 'right' | 'left';
 
 export interface Fingertip {
   x: number;
@@ -35,31 +37,50 @@ export interface Fingertip {
  */
 export class HandTracker {
   landmarks: NormalizedLandmark[] | null = null;
+  /** worldLandmarks da mão (m, centrados na mão). null se o MediaPipe não os der. */
+  shape: P3[] | null = null;
+  side: HandSide | null = null;
   fingertip: Fingertip | null = null;
   origin: Fingertip | null = null;
   status: HandStatus = 'idle';
   errorDetail = '';
 
-  /** Filtro 1€ (Hz / adimensional). Coordenadas normalizadas da ponta e vãos em px. */
+  /** Filtro 1€ da ponta (Hz / adimensional). */
   minCutoff = 1;
   beta = 8;
   dCutoff = 1;
+  /** Filtro 1€ da luva (forma 3D e yaw). Mais baixo = palma mais estável. */
+  handMinCutoff = 0.35;
+  handBeta = 2;
+  handDCutoff = 1;
 
   private landmarker: HandLandmarker | null = null;
   private lastVideoTime = -1;
   private stream: MediaStream | null = null;
-  private readonly tipFilter = new OneEuro3();
+  private readonly imgFilters = Array.from({ length: 21 }, () => new OneEuro3());
+  private readonly shapeFilters = Array.from({ length: 21 }, () => new OneEuro3());
   private readonly spanFilter = new OneEuro3();
+  private readonly filteredImg: NormalizedLandmark[] = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 }));
+  private readonly filteredShape: P3[] = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
   private readonly filteredTip: Fingertip = { x: 0, y: 0, z: 0 };
   private readonly filteredSpans = { x: 0, y: 0, z: 0 };
   private restSpans: [number, number, number] | null = null;
 
   constructor(readonly video: HTMLVideoElement) {}
 
-  setFilterParams(minCutoff: number, beta: number, dCutoff: number): void {
+  setFilterParams(
+    minCutoff: number, beta: number, dCutoff: number,
+    handMinCutoff?: number, handBeta?: number, handDCutoff?: number,
+  ): void {
     if (Number.isFinite(minCutoff) && minCutoff > 0) this.minCutoff = minCutoff;
     if (Number.isFinite(beta) && beta >= 0) this.beta = beta;
     if (Number.isFinite(dCutoff) && dCutoff > 0) this.dCutoff = dCutoff;
+    if (handMinCutoff !== undefined && Number.isFinite(handMinCutoff) && handMinCutoff > 0)
+      this.handMinCutoff = handMinCutoff;
+    if (handBeta !== undefined && Number.isFinite(handBeta) && handBeta >= 0)
+      this.handBeta = handBeta;
+    if (handDCutoff !== undefined && Number.isFinite(handDCutoff) && handDCutoff > 0)
+      this.handDCutoff = handDCutoff;
   }
 
   async start(): Promise<void> {
@@ -105,22 +126,41 @@ export class HandTracker {
         this.dropHand();
         return;
       }
-      this.landmarks = hand;
-      const tip = hand[INDEX_TIP];
+      const label = result.handedness?.[0]?.[0]?.categoryName ?? '';
+      this.side = label.toLowerCase().startsWith('left') ? 'left' : 'right';
       const spans = palmSpansPx(hand, this.video.videoWidth, this.video.videoHeight);
-      if (!tip || !spans) {
+      if (!hand[INDEX_TIP] || !spans) {
         this.dropHand();
         return;
       }
       const t = performance.now() * 0.001;
-      this.tipFilter.filter(
-        tip.x, tip.y, 0, t,
-        this.minCutoff, this.beta, this.dCutoff,
-        this.filteredTip,
-      );
+      const n = Math.min(hand.length, 21);
+      const fCut = this.minCutoff, fBeta = this.beta, fD = this.dCutoff;
+      const hCut = this.handMinCutoff, hBeta = this.handBeta, hD = this.handDCutoff;
+      for (let i = 0; i < n; i++) {
+        const q = hand[i];
+        const finger = i === INDEX_TIP;
+        this.imgFilters[i].filter(
+          q.x, q.y, q.z, t,
+          finger ? fCut : hCut, finger ? fBeta : hBeta, finger ? fD : hD,
+          this.filteredImg[i],
+        );
+        this.filteredImg[i].visibility = q.visibility ?? 1;
+      }
+      this.landmarks = this.filteredImg;
+      const world = result.worldLandmarks?.[0];
+      if (world?.length === hand.length) {
+        for (let i = 0; i < n; i++) {
+          const q = world[i];
+          this.shapeFilters[i].filter(q.x, q.y, q.z, t, hCut, hBeta, hD, this.filteredShape[i]);
+        }
+        this.shape = this.filteredShape;
+      } else {
+        this.shape = null;
+      }
       this.spanFilter.filter(
         spans[0], spans[1], spans[2], t,
-        this.minCutoff, this.beta, this.dCutoff,
+        fCut, fBeta, fD,
         this.filteredSpans,
       );
       const rho = this.restSpans
@@ -129,6 +169,9 @@ export class HandTracker {
           this.restSpans,
         )
         : 1;
+      const tip = this.filteredImg[INDEX_TIP];
+      this.filteredTip.x = tip.x;
+      this.filteredTip.y = tip.y;
       this.filteredTip.z = 1 - rho;
       this.fingertip = this.filteredTip;
     } catch {
@@ -182,8 +225,11 @@ export class HandTracker {
 
   private dropHand(): void {
     this.landmarks = null;
+    this.shape = null;
+    this.side = null;
     this.fingertip = null;
-    this.tipFilter.reset();
+    for (const f of this.imgFilters) f.reset();
+    for (const f of this.shapeFilters) f.reset();
     this.spanFilter.reset();
   }
 

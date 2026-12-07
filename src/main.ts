@@ -13,6 +13,9 @@ import { DEFORMABLE_LABELS, ORGAN_GROUPS, type ViewMode } from './app/organs';
 import { Palpation } from './app/palpation';
 import { fingertipDelta, HandTracker } from './app/handTracker';
 import { HandDebugView } from './ui/handDebug';
+import { HandMesh } from './app/handMesh';
+import type { HandRig } from './app/handSkin';
+import { pinTip, placeHandViewLocked, TIP, type P3 } from './app/handPlace';
 import {
   boxMinMax, loadCalibration, materialsOf, resolveUpdateBox, restAabb, saveCalibration,
   type Calibration, type UpdateBox,
@@ -30,6 +33,8 @@ const HAND_Z_SCALE = 0.28;
 const HAND_REST_GAP = 0.01;
 /** Se o raio da câmera não acertar o gato, recua este tanto a partir do alvo (m). */
 const HAND_REST_FALLBACK = 0.16;
+/** Escala da luva desenhada (1 = tamanho real dos worldLandmarks). */
+const HAND_SCALE = 0.7;
 
 /**
  * Xadrez regular no espaço de UV do corpo. A densidade da malha é quase uniforme
@@ -87,10 +92,11 @@ async function main(): Promise<void> {
   head.intensity = 0.3;
 
   const base = import.meta.env.BASE_URL;
-  const [, , grid] = await Promise.all([
+  const [, , grid, handRig] = await Promise.all([
     ImportMeshAsync(`${base}assets/cat.glb`, scene),
     ImportMeshAsync(`${base}assets/cat-body.glb`, scene),
     fetch(`${base}assets/physics.json`).then((r) => r.json() as Promise<GridData>),
+    fetch(`${base}assets/hand.json`).then((r) => r.json() as Promise<HandRig>),
   ]);
 
   const catMesh = scene.getMeshByName('cat_body') as Mesh;
@@ -192,7 +198,10 @@ async function main(): Promise<void> {
     palpation.radius = cal.probe.radiusMm / 1000;
     body.activationRadius = (cal.probe.activationRadiusMm ?? 40) / 1000;
     body.activationHeight = (cal.probe.activationHeightMm ?? 50) / 1000;
-    tracker.setFilterParams(cal.probe.minCutoff, cal.probe.beta, cal.probe.dCutoff);
+    tracker.setFilterParams(
+      cal.probe.minCutoff, cal.probe.beta, cal.probe.dCutoff,
+      cal.probe.handMinCutoff, cal.probe.handBeta, cal.probe.handDCutoff,
+    );
   };
   applyProbe();
   const handDebug = new HandDebugView(video, overlay);
@@ -201,6 +210,14 @@ async function main(): Promise<void> {
   const handForward = new Vector3();
   const handWorld = new Vector3();
   const restRay = new Ray(Vector3.Zero(), Vector3.Forward());
+  const handMeshes = {
+    right: new HandMesh(scene, handRig, handRig.hand !== 'right'),
+    left: new HandMesh(scene, handRig, handRig.hand !== 'left'),
+  };
+  for (const h of Object.values(handMeshes)) clinic.shadows.addShadowCaster(h.mesh);
+  const hideHands = () => { handMeshes.right.setVisible(false); handMeshes.left.setVisible(false); };
+  const placed: P3[] = [];
+  const fitted: P3[] = [];
 
   const cameraBasis = () => {
     handForward.copyFrom(camera.getForwardRay().direction);
@@ -232,12 +249,35 @@ async function main(): Promise<void> {
 
   const mapHand = (gain: number) => {
     const tip = tracker.fingertip, origin = tracker.origin;
-    if (!tip || !origin) return;
+    if (!tip || !origin) {
+      hideHands();
+      return;
+    }
     restInFrontOfCat();
     const d = fingertipDelta(tip, origin, gain);
     handWorld.addInPlace(handRight.scale(d.x * HAND_XY_SCALE));
     handWorld.addInPlace(handUp.scale(d.y * HAND_XY_SCALE));
     handWorld.addInPlace(handForward.scale(d.z * HAND_Z_SCALE));
+    const shape = tracker.shape, side = tracker.side;
+    if (!shape || !side) {
+      hideHands();
+      return;
+    }
+    placeHandViewLocked(
+      shape,
+      tracker.landmarks,
+      handWorld,
+      { R: handRight, U: handUp, F: handForward },
+      HAND_SCALE,
+      side,
+      placed,
+    );
+    const mesh = handMeshes[side];
+    mesh.skin.retarget(placed, fitted);
+    // retarget usa os comprimentos da malha: a ponta do indicador sairia do dedo virtual
+    pinTip(fitted, handWorld, TIP);
+    mesh.update(fitted);
+    handMeshes[side === 'right' ? 'left' : 'right'].setVisible(false);
   };
 
   restInFrontOfCat();
@@ -335,6 +375,7 @@ async function main(): Promise<void> {
         mapHand(cal.probe.gain ?? 1);
         palpation.setHandTarget(handWorld, handForward, true);
       } else {
+        hideHands();
         restInFrontOfCat();
         palpation.setHandTarget(handWorld, handForward, false);
       }

@@ -65,12 +65,18 @@ const BLADDER_SLIDERS: SliderSpec[] = [
 const PROBE_SLIDERS: SliderSpec[] = [
   { key: 'gain', label: 'Sensibilidade', min: 0.25, max: 4, step: 0.05, format: (v) => `× ${num(v, 2)}`,
     hint: 'Quanto o dedo virtual anda quando você move o dedo real.' },
-  { key: 'minCutoff', label: 'Corte em repouso', min: 0.1, max: 10, log: true, format: hz,
-    hint: 'Filtro 1€. Mais baixo: mão parada mais estável. Mais alto: já reage a um movimento pequeno.' },
-  { key: 'beta', label: 'Resposta ao movimento', min: 0, max: 30, step: 0.1, format: (v) => num(v, 1),
-    hint: 'Quanto o filtro abre quando a mão anda. Alto: acompanha rápido; baixo: o gesto também sai suave.' },
-  { key: 'dCutoff', label: 'Corte da velocidade', min: 0.1, max: 10, log: true, format: hz,
-    hint: 'Suavização da velocidade usada pelo filtro 1€. Quase nunca precisa mudar (1 Hz).' },
+  { key: 'minCutoff', label: 'Corte do dedo (repouso)', min: 0.1, max: 10, log: true, format: hz,
+    hint: 'Filtro 1€ da ponta do indicador. Mais baixo: dedo parado mais estável. Mais alto: já reage a um movimento pequeno.' },
+  { key: 'beta', label: 'Resposta do dedo', min: 0, max: 30, step: 0.1, format: (v) => num(v, 1),
+    hint: 'Quanto o filtro do dedo abre quando a ponta anda. Alto: acompanha rápido; baixo: o gesto também sai suave.' },
+  { key: 'dCutoff', label: 'Corte da velocidade (dedo)', min: 0.1, max: 10, log: true, format: hz,
+    hint: 'Suavização da velocidade do filtro 1€ do dedo. Quase nunca precisa mudar (1 Hz).' },
+  { key: 'handMinCutoff', label: 'Corte da luva (repouso)', min: 0.05, max: 10, log: true, format: hz,
+    hint: 'Filtro 1€ da luva (forma 3D e rotação). Mais baixo que o do dedo: a luva não treme quando a ponta está parada.' },
+  { key: 'handBeta', label: 'Resposta da luva', min: 0, max: 30, step: 0.1, format: (v) => num(v, 1),
+    hint: 'Quanto o filtro da luva abre quando a mão anda. Mais baixo que o do dedo deixa a palma mais estável.' },
+  { key: 'handDCutoff', label: 'Corte da velocidade (luva)', min: 0.1, max: 10, log: true, format: hz,
+    hint: 'Suavização da velocidade do filtro 1€ da luva. Quase nunca precisa mudar (1 Hz).' },
   { key: 'radiusMm', label: 'Raio do dedo', min: 3, max: 10, step: 0.5, format: (v) => `${num(v, 1)} mm` },
   { key: 'maxDepthMm', label: 'Profundidade máxima', min: 2, max: 15, step: 0.5, format: (v) => `${num(v, 1)} mm`,
     hint: 'Escala do eixo X do gráfico força × profundidade.' },
@@ -158,7 +164,8 @@ export class Panel {
     probeSection.append(
       this.handStatus,
       el('div', { class: 'hint' },
-        'A profundidade usa o tamanho da palma (marcos 0, 5 e 17), não o Z do MediaPipe. Recentrar com a palma virada para a câmera.'),
+        'A luva fica de costas para a câmera da clínica (palma para o gato); os dedos vêm do MediaPipe. '
+        + 'A ponta do indicador segue o mapeamento 2D (tamanho da palma para a profundidade). Recentrar põe essa ponta à frente da pele.'),
       this.probeBody,
       el('div', { class: 'buttons' }, button('Recentrar', () => this.cb.onRecenter())),
     );
@@ -202,6 +209,7 @@ export class Panel {
       <div class="credit">
         Modelo 3D: <a href="https://sketchfab.com/3d-models/normal-feline-anatomy-digestive-system-ab92a2a9d9024447b0ed4c080ad17106" target="_blank" rel="noopener">Normal Feline Anatomy – Digestive System</a>,
         por Pixelbeaker (CC BY 4.0), simplificado.<br/>
+        Mão: <a href="https://sketchfab.com/3d-models/human-hand-base-mesh-eaaa6a35c6bb48bda6524de748695be4" target="_blank" rel="noopener">Human Hand Base Mesh</a>, por ferrumiron6 (Sketchfab Standard).<br/>
         Modelo de tecido: Basafa, Sefati &amp; Okamura, “Assessing the Quality of Force Feedback in Soft Tissue Simulation”, IEEE EMBS 2011.
       </div>`));
 

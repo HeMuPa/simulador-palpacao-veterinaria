@@ -52,5 +52,14 @@ describe('calibração do filtro 1€', () => {
     expect(cal.probe.minCutoff).toBe(defaultCalibration().probe.minCutoff);
     expect(cal.probe.beta).toBe(defaultCalibration().probe.beta);
     expect(cal.probe.dCutoff).toBe(defaultCalibration().probe.dCutoff);
+    expect(cal.probe.handMinCutoff).toBe(defaultCalibration().probe.handMinCutoff);
+    expect(cal.probe.handBeta).toBe(defaultCalibration().probe.handBeta);
+    expect(cal.probe.handDCutoff).toBe(defaultCalibration().probe.handDCutoff);
+  });
+
+  it('luva tem filtro 1€ mais forte que o dedo nos padrões', () => {
+    const p = defaultCalibration().probe;
+    expect(p.handMinCutoff).toBeLessThan(p.minCutoff);
+    expect(p.handBeta).toBeLessThan(p.beta);
   });
 });
