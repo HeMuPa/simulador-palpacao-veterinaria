@@ -20,7 +20,7 @@ interface SliderSpec {
 
 export interface PanelCallbacks {
   onViewMode(groupId: string, mode: ViewMode): void;
-  onToggle(name: 'oit' | 'strain' | 'nodes' | 'clipPlanes' | 'fur', value: boolean): void;
+  onToggle(name: 'oit' | 'strain' | 'nodes' | 'clipPlanes' | 'fur' | 'clinic', value: boolean): void;
   onCalibration(cal: Calibration, changed: Target): void;
   onResetOrgans(): void;
   onRecenter(): void;
@@ -158,7 +158,9 @@ export class Panel {
     probeSection.append(
       this.handStatus,
       el('div', { class: 'hint' },
-        'A profundidade usa o tamanho da palma (marcos 0, 5 e 17), não o Z do MediaPipe. Recentrar com a palma virada para a câmera.'),
+        'A mão é reconstruída em 3D (forma em metros do MediaPipe + posição ajustada à imagem) e projetada na clínica: '
+        + 'aproximar a mão da câmera a leva para dentro da cena, em direção ao gato. Recentrar põe a ponta do indicador logo à frente da pele. '
+        + 'Tecla G: grava 3 s dos dados brutos do MediaPipe (arquivo .json) para diagnóstico.'),
       this.probeBody,
       el('div', { class: 'buttons' }, button('Recentrar', () => this.cb.onRecenter())),
     );
@@ -189,6 +191,7 @@ export class Panel {
       viewSection.append(row);
     }
     viewSection.append(
+      checkbox('Consultório (desligado: fundo preto)', true, (v) => this.cb.onToggle('clinic', v)),
       checkbox('Textura da pelagem', false, (v) => this.cb.onToggle('fur', v)),
       checkbox('Mapa de deformação', true, (v) => this.cb.onToggle('strain', v)),
       checkbox('Transparência correta (mais pesada)', true, (v) => this.cb.onToggle('oit', v)),
@@ -202,6 +205,7 @@ export class Panel {
       <div class="credit">
         Modelo 3D: <a href="https://sketchfab.com/3d-models/normal-feline-anatomy-digestive-system-ab92a2a9d9024447b0ed4c080ad17106" target="_blank" rel="noopener">Normal Feline Anatomy – Digestive System</a>,
         por Pixelbeaker (CC BY 4.0), simplificado.<br/>
+        Mão: <a href="https://sketchfab.com/3d-models/human-hand-base-mesh-eaaa6a35c6bb48bda6524de748695be4" target="_blank" rel="noopener">Human Hand Base Mesh</a>, por ferrumiron6 (Sketchfab Standard).<br/>
         Modelo de tecido: Basafa, Sefati &amp; Okamura, “Assessing the Quality of Force Feedback in Soft Tissue Simulation”, IEEE EMBS 2011.
       </div>`));
 

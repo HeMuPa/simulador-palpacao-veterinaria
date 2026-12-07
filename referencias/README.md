@@ -9,6 +9,7 @@ Material usado para definir e construir o simulador. Nada aqui é necessário pa
 | `links.pdf` | Links de referência | Livro de anatomia veterinária de Guelph ([abdômen](https://books.lib.uoguelph.ca/vetm3430/chapter/abdomen/)) e o modelo 3D no Sketchfab |
 | `Assessing_the_quality_of_force_feedback_in_soft_tissue_simulation.pdf` | E. Basafa, S. Sefati, A. M. Okamura, *Assessing the Quality of Force Feedback in Soft Tissue Simulation*, IEEE EMBS 2011 | Modelo de tecido: mola não linear bifásica (eq. 1), equação de movimento (eq. 2), curva força × deslocamento do rim usada na calibração |
 | `normal_feline_anatomy_-_digestive_system.glb` | Modelo 3D original, *Normal Feline Anatomy – Digestive System*, por Pixelbeaker (CC BY 4.0) | Entrada do `npm run assets`, que gera `public/assets/cat.glb` e `physics.json` |
+| `human_hand_base_mesh.glb` | Malha da mão, *Human Hand Base Mesh*, por ferrumiron6 ([Sketchfab](https://sketchfab.com/3d-models/human-hand-base-mesh-eaaa6a35c6bb48bda6524de748695be4)), licença Sketchfab Standard | Entrada do `npm run assets:hand`, que gera `public/assets/hand.json` (pele das mãos) |
 | `A04_digestive.obj` + `.mtl` | O mesmo modelo em formato OBJ | Não usado pelo código. **Não está no GitHub** (236 MB, acima do limite de 100 MB por arquivo) |
 
 ## Direitos e uso
@@ -16,6 +17,7 @@ Material usado para definir e construir o simulador. Nada aqui é necessário pa
 - **O artigo** é material com direitos da IEEE, baixado pelo acesso institucional da USP. Ele está aqui porque o repositório é **privado**. Não torne o repositório público sem remover este PDF.
 - **A apresentação e as anotações** contêm nomes e números USP do grupo. Pelo mesmo motivo, remova-as antes de qualquer publicação.
 - **O modelo 3D** é CC BY 4.0. Pode ser redistribuído, desde que com crédito ao autor (o crédito também aparece no rodapé do simulador).
+- **A malha da mão** tem licença Sketchfab Standard: pode ser usada no projeto, mas não redistribuída como arquivo. Ela e o `public/assets/hand.json` derivado dela estão aqui porque o repositório é **privado**; confira a licença antes de torná-lo público.
 
 ## Baixar o modelo de novo
 

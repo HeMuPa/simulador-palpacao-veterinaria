@@ -16,7 +16,14 @@ const mat = (scene: Scene, name: string, hex: string, specular = 0.05, power = 3
  * piso vinílico, paredes claras, um armário ao fundo e luz suave com sombra.
  * `floorY` = altura das patas do gato (topo do tapete).
  */
-export function buildClinic(scene: Scene, floorY: number, casters: AbstractMesh[]): { shadows: ShadowGenerator; key: DirectionalLight } {
+export interface Clinic {
+  shadows: ShadowGenerator;
+  key: DirectionalLight;
+  /** Mostra/esconde o cenário (mesa, piso, paredes, armários). As luzes ficam. */
+  setVisible(on: boolean): void;
+}
+
+export function buildClinic(scene: Scene, floorY: number, casters: AbstractMesh[]): Clinic {
   const matTop = floorY;
   const matH = 0.008, topH = 0.035, tableH = 0.8;
   const topY = matTop - matH;
@@ -80,7 +87,9 @@ export function buildClinic(scene: Scene, floorY: number, casters: AbstractMesh[
   upper.position.set(0.2, floor + 1.75, -1.42);
   upper.material = cabinet.material;
 
-  for (const m of scene.meshes) if (['mesa_tampo', 'tapete', 'mesa_borda', 'mesa_pe', 'mesa_prateleira', 'piso', 'parede', 'armario', 'bancada', 'armario_alto'].includes(m.name)) m.isPickable = false;
+  const SCENERY = ['mesa_tampo', 'tapete', 'mesa_borda', 'mesa_pe', 'mesa_prateleira', 'piso', 'parede', 'armario', 'bancada', 'armario_alto'];
+  const scenery = scene.meshes.filter((m) => SCENERY.includes(m.name));
+  for (const m of scenery) m.isPickable = false;
 
   const shadows = new ShadowGenerator(1024, key);
   shadows.useBlurExponentialShadowMap = true;
@@ -90,5 +99,9 @@ export function buildClinic(scene: Scene, floorY: number, casters: AbstractMesh[
   pad.receiveShadows = true;
   top.receiveShadows = true;
   ground.receiveShadows = true;
-  return { shadows, key };
+  return {
+    shadows,
+    key,
+    setVisible: (on: boolean) => { for (const m of scenery) m.setEnabled(on); },
+  };
 }

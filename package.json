@@ -6,6 +6,7 @@
   "scripts": {
     "assets": "node tools/prepare-assets.mjs",
     "assets:cat": "node tools/prepare-cat.mjs",
+    "assets:hand": "node tools/prepare-hand.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

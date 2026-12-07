@@ -14,6 +14,7 @@ Outros comandos:
 | Comando | O que faz |
 |---|---|
 | `npm run assets` | Regera `public/assets/` a partir do modelo do Sketchfab (só se o modelo mudar; veja abaixo) |
+| `npm run assets:hand` | Regera a pele da mão (`public/assets/hand.json`) a partir de `referencias/human_hand_base_mesh.glb` |
 | `npm test` | Testes da equação da mola, da malha e da estabilidade da física |
 | `npm run calibrate` | Mostra a tabela força × profundidade dos parâmetros padrão |
 | `npm run build` | Gera o site estático em `dist/` (publicável em qualquer hospedagem estática) |
@@ -90,4 +91,5 @@ tests/                     testes (Vitest)
 ## Créditos
 
 - Modelo 3D: [Normal Feline Anatomy – Digestive System](https://sketchfab.com/3d-models/normal-feline-anatomy-digestive-system-ab92a2a9d9024447b0ed4c080ad17106), por Pixelbeaker, licença CC BY 4.0 (simplificado para este projeto).
+- Mão: [Human Hand Base Mesh](https://sketchfab.com/3d-models/human-hand-base-mesh-eaaa6a35c6bb48bda6524de748695be4), por ferrumiron6, licença Sketchfab Standard (esqueleto e pesos de pele gerados por `tools/prepare-hand.mjs`).
 - Modelo de tecido: E. Basafa, S. Sefati, A. M. Okamura, “Assessing the Quality of Force Feedback in Soft Tissue Simulation”, IEEE EMBS, 2011.

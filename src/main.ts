@@ -1,7 +1,7 @@
 import '@babylonjs/loaders/glTF';
 import {
   ArcRotateCamera, Axis, Color3, Color4, DirectionalLight, DynamicTexture, Engine, ImportMeshAsync,
-  LinesMesh, Mesh, MeshBuilder, Ray, Scene, StandardMaterial, Texture, Vector3, type PBRMaterial,
+  LinesMesh, Mesh, MeshBuilder, Ray, Scene, StandardMaterial, Texture, Vector3, VertexBuffer, type PBRMaterial,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
 import { applyBladderParams, applyKidneyParams, createAbdomen } from './physics/organs';
@@ -13,6 +13,10 @@ import { DEFORMABLE_LABELS, ORGAN_GROUPS, type ViewMode } from './app/organs';
 import { Palpation } from './app/palpation';
 import { fingertipDelta, HandTracker } from './app/handTracker';
 import { HandDebugView } from './ui/handDebug';
+import { HandMesh } from './app/handMesh';
+import type { HandRig } from './app/handSkin';
+import { ViewDepthField } from './app/handCollision';
+import { projectHand, tipInCamera, TIP, type P3 } from './app/handPose';
 import {
   boxMinMax, loadCalibration, materialsOf, resolveUpdateBox, restAabb, saveCalibration,
   type Calibration, type UpdateBox,
@@ -30,6 +34,27 @@ const HAND_Z_SCALE = 0.28;
 const HAND_REST_GAP = 0.01;
 /** Se o raio da câmera não acertar o gato, recua este tanto a partir do alvo (m). */
 const HAND_REST_FALLBACK = 0.16;
+/**
+ * Mão 3D projetada na clínica (handPose.ts): metros de cena por metro de mão real, para os
+ * lados/cima e para a frente (×Sensibilidade do painel), e escala da mão desenhada.
+ */
+const HAND_LATERAL_GAIN = 1;
+const HAND_DEPTH_GAIN = 1;
+const HAND_SCALE = 0.7;
+/**
+ * Folga mínima (m) entre cada um dos 21 pontos da mão e a pele do gato: a espessura da
+ * mão naquele ponto (punho, base do polegar, nós, juntas, pontas). Com a mão em tamanho real.
+ */
+const HAND_CLEARANCE = [
+  0.018, // punho
+  0.016, 0.012, 0.01, 0.008, // polegar
+  0.012, 0.009, 0.008, 0.007, // indicador
+  0.012, 0.009, 0.008, 0.007, // médio
+  0.012, 0.009, 0.008, 0.007, // anelar
+  0.011, 0.008, 0.007, 0.006, // mínimo
+];
+/** Pontos da mão principal que podem afundar na pele (última junta e ponta do indicador). */
+const PALPATING_POINTS = [7, 8];
 
 /**
  * Xadrez regular no espaço de UV do corpo. A densidade da malha é quase uniforme
@@ -69,7 +94,8 @@ async function main(): Promise<void> {
   const scene = new Scene(engine);
   // O GLB e a física usam o mesmo referencial destro (+X caudal, +Y dorsal, +Z esquerda do gato)
   scene.useRightHandedSystem = true;
-  scene.clearColor = Color4.FromHexString('#cfe0dcff');
+  const CLINIC_BACKGROUND = Color4.FromHexString('#cfe0dcff');
+  scene.clearColor = CLINIC_BACKGROUND.clone();
   scene.skipPointerMovePicking = true;
   scene.useOrderIndependentTransparency = true;
 
@@ -78,7 +104,10 @@ async function main(): Promise<void> {
   camera.minZ = 0.005;
   camera.lowerRadiusLimit = 0.06;
   camera.upperRadiusLimit = 2.2;
-  camera.upperBetaLimit = 1.72;
+  // rotação livre: passa pelos polos e olha por baixo do gato
+  camera.lowerBetaLimit = null;
+  camera.upperBetaLimit = null;
+  camera.allowUpsideDown = true;
   camera.wheelDeltaPercentage = 0.02;
   camera.panningSensibility = 4000;
   camera.attachControl(canvas, true);
@@ -87,14 +116,27 @@ async function main(): Promise<void> {
   head.intensity = 0.3;
 
   const base = import.meta.env.BASE_URL;
-  const [, , grid] = await Promise.all([
+  const [, , grid, handRig] = await Promise.all([
     ImportMeshAsync(`${base}assets/cat.glb`, scene),
     ImportMeshAsync(`${base}assets/cat-body.glb`, scene),
     fetch(`${base}assets/physics.json`).then((r) => r.json() as Promise<GridData>),
+    fetch(`${base}assets/hand.json`).then((r) => r.json() as Promise<HandRig>),
   ]);
 
   const catMesh = scene.getMeshByName('cat_body') as Mesh;
   const catEyes = scene.getMeshByName('cat_eyes') as Mesh;
+  // Corpo do gato em repouso, no mundo, para a mão não o atravessar (handCollision.ts)
+  const catField = (() => {
+    catMesh.computeWorldMatrix(true);
+    const local = catMesh.getVerticesData(VertexBuffer.PositionKind)!;
+    const world = new Float32Array(local.length);
+    const wm = catMesh.getWorldMatrix(), tmp = new Vector3();
+    for (let i = 0; i < local.length; i += 3) {
+      Vector3.TransformCoordinatesFromFloatsToRef(local[i], local[i + 1], local[i + 2], wm, tmp);
+      world[i] = tmp.x; world[i + 1] = tmp.y; world[i + 2] = tmp.z;
+    }
+    return new ViewDepthField(world, catMesh.getIndices()!);
+  })();
   const furSrc = catMesh.material as PBRMaterial;
   const furAlbedo = furSrc.albedoTexture as Texture | null;
   const furBump = furSrc.bumpTexture;
@@ -201,12 +243,35 @@ async function main(): Promise<void> {
   const handForward = new Vector3();
   const handWorld = new Vector3();
   const restRay = new Ray(Vector3.Zero(), Vector3.Forward());
+  // Mãos com pele (malha deformada pelos 21 pontos): a malha é uma mão direita; a esquerda é espelhada
+  const handMeshes = {
+    right: new HandMesh(scene, handRig, handRig.hand !== 'right'),
+    left: new HandMesh(scene, handRig, handRig.hand !== 'left'),
+  };
+  for (const h of Object.values(handMeshes)) clinic.shadows.addShadowCaster(h.mesh);
+  const hideHands = () => { handMeshes.right.setVisible(false); handMeshes.left.setVisible(false); };
+  const handPoints = Array.from({ length: 21 }, () => new Vector3());
+  /** Esqueleto com as proporções da malha (HandSkin.retarget): pele, colisão e dedo usam este. */
+  const fitted: P3[] = [];
+  const projected: P3[] = [];
+  const handHome = new Vector3();
+  /** Quanto o centro do dedo que palpa pode passar da pele: profundidade máxima − raio do dedo. */
+  const palpatingAllowance = () => Math.max(0, cal.probe.maxDepthMm / 1000 - palpation.radius);
+  const allowance = new Array<number>(21).fill(0);
+  /** Penetração permitida por ponto: folga negativa (fora da pele), exceto o indicador da principal. */
+  const handAllowance = (primary: boolean) => {
+    for (let i = 0; i < 21; i++) allowance[i] = -HAND_CLEARANCE[i] * HAND_SCALE;
+    if (primary) for (const i of PALPATING_POINTS) allowance[i] = palpatingAllowance();
+    return allowance;
+  };
 
   const cameraBasis = () => {
     handForward.copyFrom(camera.getForwardRay().direction);
     if (handForward.lengthSquared() < 1e-12) handForward.set(0, 0, 1);
     else handForward.normalize();
-    Vector3.CrossToRef(handForward, camera.upVector, handRight);
+    // de cabeça para baixo (beta além do polo) o "cima" da tela é o oposto do upVector
+    const flip = Math.sin(camera.beta) < 0 ? -1 : 1;
+    Vector3.CrossToRef(handForward, camera.upVector.scale(flip), handRight);
     if (handRight.lengthSquared() < 1e-12) Vector3.CrossToRef(handForward, Axis.Y, handRight);
     handRight.normalize();
     Vector3.CrossToRef(handRight, handForward, handUp);
@@ -230,14 +295,59 @@ async function main(): Promise<void> {
     }
   };
 
+  /**
+   * Mão na clínica. Com a pose 3D (worldLandmarks + PnP): a mão é projetada pelo
+   * referencial do usuário (direita, cima, frente) nos eixos da câmera virtual, a partir
+   * do ponto "casa" à frente da pele; aproximar a mão da webcam a leva para dentro da cena
+   * e a perspectiva a deixa menor. Até duas mãos, com pele (HandMesh); a ponta do
+   * indicador da mão principal é o dedo virtual (a física tem um dedo só). Sem pose,
+   * cai no mapeamento 2D (fração do quadro).
+   */
   const mapHand = (gain: number) => {
     const tip = tracker.fingertip, origin = tracker.origin;
     if (!tip || !origin) return;
     restInFrontOfCat();
+    const primary = tracker.hands.find((h) => h.primary);
+    if (primary) {
+      // uma origem só (a ponta da mão principal no Recentrar): a outra mão fica onde
+      // está em relação a ela, como na vida real
+      if (!tracker.poseOrigin) tracker.poseOrigin = tipInCamera(primary.pose);
+      handHome.copyFrom(handWorld);
+      const R = handRight, U = handUp, F = handForward;
+      catField.setView(R, U, F);
+      const drawn = new Set<string>();
+      hideHands();
+      for (const hand of [primary, ...tracker.hands.filter((h) => !h.primary)]) {
+        if (drawn.has(hand.side)) continue; // duas mãos com a mesma lateralidade: desenha a principal
+        drawn.add(hand.side);
+        projectHand(hand.pose, tracker.poseOrigin, {
+          lateralGain: HAND_LATERAL_GAIN * gain, depthGain: HAND_DEPTH_GAIN * gain, handScale: HAND_SCALE,
+        }, projected);
+        projected.forEach((q, i) => {
+          handPoints[i].copyFrom(handHome).addInPlaceFromFloats(
+            R.x * q.x + U.x * q.y + F.x * q.z,
+            R.y * q.x + U.y * q.y + F.y * q.z,
+            R.z * q.x + U.z * q.y + F.z * q.z,
+          );
+        });
+        const mesh = handMeshes[hand.side];
+        mesh.skin.retarget(handPoints, fitted);
+        // não atravessa o gato: recua a mão inteira ao longo da vista até sair dele
+        const back = catField.pushBack(fitted, handAllowance(hand.primary));
+        if (back > 0) for (const q of fitted) { q.x -= F.x * back; q.y -= F.y * back; q.z -= F.z * back; }
+        if (hand.primary) handWorld.set(fitted[TIP].x, fitted[TIP].y, fitted[TIP].z);
+        mesh.update(fitted);
+      }
+      return;
+    }
+    hideHands();
     const d = fingertipDelta(tip, origin, gain);
     handWorld.addInPlace(handRight.scale(d.x * HAND_XY_SCALE));
     handWorld.addInPlace(handUp.scale(d.y * HAND_XY_SCALE));
     handWorld.addInPlace(handForward.scale(d.z * HAND_Z_SCALE));
+    catField.setView(handRight, handUp, handForward);
+    const back = catField.pushBack([handWorld], [palpatingAllowance()]);
+    if (back > 0) handWorld.addInPlace(handForward.scale(-back));
   };
 
   restInFrontOfCat();
@@ -270,6 +380,10 @@ async function main(): Promise<void> {
       if (name === 'nodes') organs.forEach((o) => { o.showNodes = value; });
       if (name === 'clipPlanes') setClipGizmoEnabled(clipGizmo, value);
       if (name === 'fur') applyFur(value);
+      if (name === 'clinic') {
+        clinic.setVisible(value);
+        scene.clearColor = value ? CLINIC_BACKGROUND.clone() : new Color4(0, 0, 0, 1);
+      }
     },
     onCalibration: (next, changed) => {
       cal = next;
@@ -335,6 +449,7 @@ async function main(): Promise<void> {
         mapHand(cal.probe.gain ?? 1);
         palpation.setHandTarget(handWorld, handForward, true);
       } else {
+        hideHands();
         restInFrontOfCat();
         palpation.setHandTarget(handWorld, handForward, false);
       }
@@ -388,6 +503,22 @@ async function main(): Promise<void> {
   });
 
   window.addEventListener('resize', () => engine.resize());
+  // Tecla G: grava 3 s dos dados brutos do MediaPipe e baixa um .json (diagnóstico)
+  window.addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() !== 'g' || e.repeat || tracker.capturing) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    panel.setHandStatus('Gravando 3 s dos dados da mão…');
+    tracker.startCapture(3, (frames) => {
+      const blob = new Blob([JSON.stringify({ app: 'palpacao-felina', frames })], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mao-mediapipe-${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      panel.setHandStatus(`Gravado: ${frames.length} quadros (arquivo na pasta Downloads)`);
+    });
+  });
   document.getElementById('loading')!.classList.add('hidden');
   import.meta.hot?.dispose(() => engine.dispose());
 }
