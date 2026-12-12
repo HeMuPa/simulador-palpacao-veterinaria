@@ -112,6 +112,9 @@ function readBox(src: unknown): UpdateBox | undefined {
   return out;
 }
 
+/** Faixa mínima dos sliders da região de atualização: −100 mm a 100 mm. */
+export const UPDATE_BOX_SLIDER_M = 0.1;
+
 /** AABB dos nós de repouso (m). */
 export function restAabb(rest: ArrayLike<number>, n: number): { lo: [number, number, number]; hi: [number, number, number] } {
   const lo: [number, number, number] = [Infinity, Infinity, Infinity];
@@ -131,6 +134,18 @@ export function fullUpdateBox(lo: readonly [number, number, number], hi: readonl
   return { minX: lo[0], maxX: hi[0], minY: lo[1], maxY: hi[1], minZ: lo[2], maxZ: hi[2] };
 }
 
+/** União da AABB com ±100 mm, para os sliders e o recorte salvo poderem sair um pouco do volume. */
+export function updateBoxSliderRange(
+  lo: readonly [number, number, number],
+  hi: readonly [number, number, number],
+): { lo: [number, number, number]; hi: [number, number, number] } {
+  const pad = UPDATE_BOX_SLIDER_M;
+  return {
+    lo: [Math.min(lo[0], -pad), Math.min(lo[1], -pad), Math.min(lo[2], -pad)],
+    hi: [Math.max(hi[0], pad), Math.max(hi[1], pad), Math.max(hi[2], pad)],
+  };
+}
+
 /** Junta um recorte salvo com a AABB atual; eixos degenerados voltam ao volume inteiro. */
 export function resolveUpdateBox(
   saved: UpdateBox | undefined,
@@ -138,14 +153,15 @@ export function resolveUpdateBox(
   hi: readonly [number, number, number],
 ): UpdateBox {
   if (!saved) return fullUpdateBox(lo, hi);
+  const range = updateBoxSliderRange(lo, hi);
   const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
   const box: UpdateBox = {
-    minX: clamp(saved.minX, lo[0], hi[0]),
-    maxX: clamp(saved.maxX, lo[0], hi[0]),
-    minY: clamp(saved.minY, lo[1], hi[1]),
-    maxY: clamp(saved.maxY, lo[1], hi[1]),
-    minZ: clamp(saved.minZ, lo[2], hi[2]),
-    maxZ: clamp(saved.maxZ, lo[2], hi[2]),
+    minX: clamp(saved.minX, range.lo[0], range.hi[0]),
+    maxX: clamp(saved.maxX, range.lo[0], range.hi[0]),
+    minY: clamp(saved.minY, range.lo[1], range.hi[1]),
+    maxY: clamp(saved.maxY, range.lo[1], range.hi[1]),
+    minZ: clamp(saved.minZ, range.lo[2], range.hi[2]),
+    maxZ: clamp(saved.maxZ, range.lo[2], range.hi[2]),
   };
   if (!(box.minX < box.maxX)) { box.minX = lo[0]; box.maxX = hi[0]; }
   if (!(box.minY < box.maxY)) { box.minY = lo[1]; box.maxY = hi[1]; }

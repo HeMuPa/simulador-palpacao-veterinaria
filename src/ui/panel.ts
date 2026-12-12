@@ -1,7 +1,7 @@
 import type { OrganGroup, ViewMode } from '../app/organs';
 import {
   defaultCalibration, exportCalibration, fullUpdateBox, importCalibration, resolveUpdateBox,
-  type Calibration, type UpdateBox,
+  updateBoxSliderRange, type Calibration, type UpdateBox,
 } from '../app/calibration';
 import {
   BLADDER_PRESETS, TOGGLE_DEFAULTS, VIEW_PRESETS, defaultUi, loadUi, saveUi,
@@ -366,8 +366,9 @@ export class Panel {
   }
 
   private renderBounds(): void {
-    const [x0, y0, z0] = this.clipRange.lo;
-    const [x1, y1, z1] = this.clipRange.hi;
+    const { lo, hi } = updateBoxSliderRange(this.clipRange.lo, this.clipRange.hi);
+    const [x0, y0, z0] = lo;
+    const [x1, y1, z1] = hi;
     const specs: SliderSpec[] = [
       { key: 'minX', label: 'Mínimo X', min: x0, max: x1, step: 0.0005, format: mm },
       { key: 'maxX', label: 'Máximo X', min: x0, max: x1, step: 0.0005, format: mm },
