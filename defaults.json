@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "kidney": {
+    "k1": 25294.553407215306,
+    "beta": 2,
+    "epsC": 0.25,
+    "damping": 0.1,
+    "support": 10.000000000000002
+  },
+  "bladder": {
+    "k1": 3913.49882167087,
+    "beta": 2,
+    "epsC": 0.25,
+    "damping": 0.4,
+    "support": 10.000000000000002,
+    "fullness": 1,
+    "pressure": 999.9999999999998,
+    "maxUrineForce": 0,
+    "urethraY": 0.0105
+  },
+  "fill": {
+    "k1": 299.99999999999994,
+    "beta": 2,
+    "epsC": 0.25,
+    "damping": 0.02,
+    "support": 10.000000000000002
+  },
+  "skin": {
+    "k1": 299.99999999999994,
+    "beta": 2,
+    "epsC": 0.25,
+    "damping": 0.02,
+    "support": 10.000000000000002
+  },
+  "probe": {
+    "radiusMm": 10,
+    "maxDepthMm": 15,
+    "activationRadiusMm": 50,
+    "activationHeightMm": 19,
+    "gain": 2,
+    "depthGain": 1,
+    "minCutoff": 1,
+    "beta": 8,
+    "dCutoff": 1,
+    "handMinCutoff": 0.35,
+    "handBeta": 2,
+    "handDCutoff": 1,
+    "yawMinCutoff": 0.5,
+    "yawBeta": 1,
+    "yawDCutoff": 1
+  },
+  "bounds": {
+    "minX": -0.060497410774231,
+    "maxX": 0.190012090921402,
+    "minY": -0.0752863286137581,
+    "maxY": 0.0862795659303665,
+    "minZ": -0.084,
+    "maxZ": 0.078
+  }
+}
