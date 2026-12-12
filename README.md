@@ -92,4 +92,5 @@ tests/                     testes (Vitest)
 
 - Modelo 3D: [Normal Feline Anatomy – Digestive System](https://sketchfab.com/3d-models/normal-feline-anatomy-digestive-system-ab92a2a9d9024447b0ed4c080ad17106), por Pixelbeaker, licença CC BY 4.0 (simplificado para este projeto).
 - Mão: [Human Hand Base Mesh](https://sketchfab.com/3d-models/human-hand-base-mesh-eaaa6a35c6bb48bda6524de748695be4), por ferrumiron6, licença Sketchfab Standard (esqueleto e pesos de pele gerados por `tools/prepare-hand.mjs`).
+- Gato: [3d modelling my cat: Fripouille](https://sketchfab.com/3d-models/3d-modelling-my-cat-fripouille-0ab14bf98e754f8d90fe1bf1c84ca66c), por guillaume bolis, licença CC BY 4.0 (realinhado, subdividido e ajustado ao modelo de órgãos por `tools/prepare-cat.mjs`).
 - Modelo de tecido: E. Basafa, S. Sefati, A. M. Okamura, “Assessing the Quality of Force Feedback in Soft Tissue Simulation”, IEEE EMBS, 2011.

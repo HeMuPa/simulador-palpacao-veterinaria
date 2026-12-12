@@ -10,20 +10,59 @@
   <body>
     <main id="app">
       <div id="viewport">
-        <div id="view-tabs" class="tabs">
-          <button type="button" id="tab-sim" class="active">Simulação</button>
-          <button type="button" id="tab-cam">Câmera</button>
-        </div>
         <canvas id="render" touch-action="none"></canvas>
-        <div id="hand-debug">
-          <div id="hand-debug-stage">
-            <video id="hand-video" playsinline autoplay muted></video>
-            <canvas id="hand-overlay"></canvas>
+
+        <!-- barra do topo: o que ver + câmera + configurações -->
+        <header id="topbar">
+          <div id="brand">Palpação felina</div>
+          <div id="view-presets" class="segmented glass" role="group" aria-label="O que ver"></div>
+          <div id="top-actions">
+            <button type="button" id="btn-camera" class="icon-btn glass" title="Ver a câmera" aria-label="Ver a câmera" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>
+            </button>
+            <button type="button" id="btn-settings" class="icon-btn glass" title="Configurações" aria-label="Configurações" aria-expanded="false" aria-controls="panel">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.7 7.7 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg>
+            </button>
           </div>
+        </header>
+
+        <!-- situação da mão + recentrar -->
+        <div id="hand-bar">
+          <button type="button" id="hand-chip" class="chip glass" data-state="carregando" title="Ver a câmera">
+            <span class="dot"></span><span id="hand-chip-text">Ligando a câmera…</span>
+          </button>
+          <button type="button" id="btn-recenter" class="primary" title="Coloca seu dedo de volta em frente ao gato (tecla R)">Recentrar mão <kbd>R</kbd></button>
         </div>
-        <div id="loading">Carregando modelo…</div>
-        <div id="hud">
-          <div id="hud-organ">Ligando câmera…</div>
+
+        <!-- retorno da palpação: só aparece enquanto o dedo toca o gato -->
+        <div id="feedback" class="glass" aria-live="polite" hidden>
+          <span id="feedback-organ">Pele</span>
+          <div id="pressure-line" role="meter" aria-label="Pressão do dedo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pressure-fill"></i></div>
+        </div>
+
+        <!-- primeiros passos: some depois do primeiro Recentrar -->
+        <section id="onboarding" class="glass" aria-labelledby="onboarding-title">
+          <h2 id="onboarding-title">Vamos começar</h2>
+          <ol id="onboarding-steps">
+            <li data-step="camera"><span>Permita o uso da câmera</span></li>
+            <li data-step="hand"><span>Mostre a mão aberta, com a palma de frente para a câmera</span></li>
+            <li data-step="start"><span>Clique em <b>Começar</b>: seu dedo aparece em frente ao gato</span></li>
+          </ol>
+          <div id="onboarding-error" hidden>
+            <p id="onboarding-error-text"></p>
+            <p id="onboarding-error-detail" class="detail"></p>
+          </div>
+          <div class="buttons">
+            <button type="button" id="btn-start" class="primary" disabled>Começar</button>
+            <button type="button" id="btn-retry" hidden>Tentar de novo</button>
+            <button type="button" id="btn-onb-camera">Ver a câmera</button>
+            <button type="button" id="btn-skip" class="link">Explorar sem a mão</button>
+          </div>
+          <p class="tips">Depois: aproxime a mão da tela para apertar · arraste para girar · roda do mouse para zoom</p>
+        </section>
+
+        <!-- medições detalhadas (professores): ligadas nas configurações -->
+        <div id="hud" class="glass" hidden>
           <div id="hud-force"><span id="hud-force-value">0,00</span> N</div>
           <div id="hud-bar"><div id="hud-bar-fill"></div></div>
           <div id="hud-depth">Profundidade: 0,0 mm</div>
@@ -52,13 +91,27 @@
               </div>
             </div>
           </div>
+          <div id="hud-graph-title">Força × profundidade</div>
+          <canvas id="graph"></canvas>
+          <div class="legend"><span class="now">palpação atual</span><span class="prev">anterior</span></div>
         </div>
-        <div id="help">
-          <b>Palpar:</b> o dedo virtual segue a ponta do indicador. Aproxime a mão da câmera para afundar. Use <b>Recentrar</b> no painel para alinhar a origem.
-          <b>Girar:</b> arraste na cena. <b>Zoom:</b> roda do mouse.
+
+        <!-- câmera: janela pequena, só quando pedida -->
+        <div id="camera-pip" class="glass" hidden>
+          <div class="pip-head">
+            <span>Câmera</span>
+            <button type="button" id="pip-close" class="icon-btn small" aria-label="Fechar a câmera">×</button>
+          </div>
+          <div id="hand-debug-stage">
+            <video id="hand-video" playsinline autoplay muted></video>
+            <canvas id="hand-overlay"></canvas>
+          </div>
         </div>
+
+        <div id="loading">Carregando modelo…</div>
       </div>
-      <aside id="panel"></aside>
+      <!-- configurações: gaveta sobre a cena, fechada por padrão -->
+      <aside id="panel" aria-label="Configurações" hidden></aside>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>
