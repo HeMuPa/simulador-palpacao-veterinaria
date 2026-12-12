@@ -282,6 +282,26 @@ body.settings-open #camera-pip { right: calc(min(360px, 100vw) + 12px); }
 .card .section-body { margin-top: 8px; }
 .field-label { font-weight: 600; }
 
+.file-drop {
+  position: relative;
+  display: grid; place-items: center;
+  min-height: 56px; padding: 14px 12px;
+  border: 1.5px dashed var(--border); border-radius: 8px;
+  background: var(--bg); cursor: pointer; text-align: center;
+  color: var(--muted); font-size: 13px; line-height: 1.35;
+}
+.file-drop:hover, .file-drop:focus-within { border-color: var(--accent); color: var(--text); }
+.file-drop.dragover {
+  border-color: var(--accent-2); border-style: solid;
+  background: rgba(240, 179, 90, 0.12); color: var(--text);
+}
+.file-drop input[type='file'] {
+  position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0, 0, 0, 0); border: 0;
+}
+.file-drop-caption { pointer-events: none; }
+.file-drop-caption.has-file { color: var(--text); font-weight: 550; word-break: break-all; }
+
 details { border-top: 1px solid var(--border); padding: 10px 0; }
 summary { cursor: pointer; font-weight: 600; list-style: none; }
 summary::-webkit-details-marker { display: none; }

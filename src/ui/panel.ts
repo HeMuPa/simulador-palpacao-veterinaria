@@ -106,9 +106,10 @@ const PROBE_SLIDERS: SliderSpec[] = [
 
 /**
  * Gaveta de configurações (fechada por padrão). Divulgação progressiva: em cima só o que
- * alunos e professores usam (cenário, sensibilidade da mão, exibição); a calibração do
- * modelo fica recolhida em "Avançado". Cada controle fora do padrão mostra ↺ para voltar
- * a ele; "Restaurar padrões" volta tudo. Visualização e opções ficam salvas no navegador.
+ * alunos e professores usam (importar JSON, cenário, sensibilidade da mão, exibição); a
+ * calibração do modelo fica recolhida em "Avançado" (exportar JSON inclusive). Cada
+ * controle fora do padrão mostra ↺ para voltar a ele; "Restaurar padrões" volta tudo.
+ * Visualização e opções ficam salvas no navegador.
  */
 export class Panel {
   readonly stats: HTMLElement;
@@ -141,6 +142,14 @@ export class Panel {
     close.className = 'icon-btn small';
     close.setAttribute('aria-label', 'Fechar configurações');
     root.append(el('div', { class: 'drawer-head' }, el('h1', {}, 'Configurações'), close));
+
+    // ---------------------------------------------------------- importar JSON
+    const importCaption = el('span', { class: 'file-drop-caption' }, 'Clique ou solte um arquivo JSON');
+    const importCard = card(root, 'Importar JSON');
+    importCard.append(
+      fileDrop(importCaption, (file) => this.importJsonFile(file, importCaption)),
+      el('div', { class: 'hint' }, 'Aplica a calibração exportada: tecidos, dedo e região de atualização.'),
+    );
 
     // ---------------------------------------------------------- cenário
     const scenario = card(root, 'Cenário');
@@ -188,18 +197,6 @@ export class Panel {
     tabButtons[0].classList.add('active');
     tabs.append(...tabButtons);
     this.tissueBody = el('div', { class: 'section-body' });
-    const fileInput = el('input', { type: 'file', accept: 'application/json', style: 'display:none' }) as HTMLInputElement;
-    fileInput.onchange = async () => {
-      const file = fileInput.files?.[0];
-      if (!file) return;
-      try {
-        this.setCalibration(await importCalibration(file));
-        (['kidney', 'bladder', 'fill', 'skin', 'probe', 'bounds'] as const).forEach((t) => this.cb.onCalibration(this.cal, t));
-      } catch {
-        alert('Não foi possível ler o arquivo de calibração.');
-      }
-      fileInput.value = '';
-    };
     calSection.append(tabs, this.tissueBody, el('div', { class: 'buttons' },
       button('Padrão desta aba', () => {
         this.cal[this.tissueTab] = defaultCalibration()[this.tissueTab] as never;
@@ -207,8 +204,6 @@ export class Panel {
         this.refresh();
       }),
       button('Exportar JSON', () => exportCalibration(this.cal)),
-      button('Importar JSON', () => fileInput.click()),
-      fileInput,
     ));
 
     const probeSection = section(adv, 'Dedo virtual e filtros', false);
@@ -285,6 +280,18 @@ export class Panel {
     this.cal = structuredClone(cal);
     this.cal.bounds = resolveUpdateBox(this.cal.bounds, this.clipRange.lo, this.clipRange.hi);
     this.refresh();
+  }
+
+  /** Lê um JSON de calibração e aplica em todos os alvos. */
+  private async importJsonFile(file: File, caption: HTMLElement): Promise<void> {
+    try {
+      this.setCalibration(await importCalibration(file));
+      (['kidney', 'bladder', 'fill', 'skin', 'probe', 'bounds'] as const).forEach((t) => this.cb.onCalibration(this.cal, t));
+      caption.textContent = file.name;
+      caption.classList.add('has-file');
+    } catch {
+      alert('Não foi possível ler o arquivo de calibração.');
+    }
   }
 
   private setViewState(id: ViewPreset | 'personalizado'): void {
@@ -411,6 +418,37 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
   const b = el('button', { type: 'button' }, label) as HTMLButtonElement;
   b.onclick = onClick;
   return b;
+}
+
+/** Campo de arquivo: clique abre o seletor; soltar um JSON também importa. */
+function fileDrop(caption: HTMLElement, onFile: (file: File) => void): HTMLElement {
+  const input = el('input', {
+    type: 'file', accept: 'application/json,.json', 'aria-label': 'Arquivo JSON de calibração',
+  }) as HTMLInputElement;
+  const zone = el('label', { class: 'file-drop' });
+  zone.append(input, caption);
+
+  const pick = (file: File | undefined) => { if (file) onFile(file); };
+  input.onchange = () => { pick(input.files?.[0]); input.value = ''; };
+
+  const over = (on: boolean) => zone.classList.toggle('dragover', on);
+  zone.ondragenter = (e) => { e.preventDefault(); over(true); };
+  zone.ondragover = (e) => {
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    over(true);
+  };
+  zone.ondragleave = (e) => {
+    if (e.relatedTarget instanceof Node && zone.contains(e.relatedTarget)) return;
+    over(false);
+  };
+  zone.ondrop = (e) => {
+    e.preventDefault();
+    over(false);
+    const files = [...(e.dataTransfer?.files ?? [])];
+    pick(files.find((f) => /\.json$/i.test(f.name) || f.type === 'application/json') ?? files[0]);
+  };
+  return zone;
 }
 
 function setPressed(b: HTMLButtonElement, on: boolean): void {
