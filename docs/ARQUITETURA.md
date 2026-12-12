@@ -33,8 +33,9 @@ flowchart TB
         OG["organs.ts (visual)"]
     end
     subgraph UI["src/ui/ — interface"]
+        SH["shell.ts"]
         PN["panel.ts"]
-        FG["forceGraph.ts"]
+        PR["presets.ts"]
     end
     MAIN["src/main.ts<br/>monta tudo + laço de quadros"]
 
@@ -47,7 +48,7 @@ flowchart TB
     SB --> DO
     DO --> PA
     CA --> PN
-    PN & FG & DO & PA & OG & CA --> MAIN
+    SH & PN & PR & DO & PA & OG & CA --> MAIN
     GLB & PJ -. "carregados em tempo de execução" .-> MAIN
 ```
 
@@ -79,8 +80,9 @@ src/
     palpation.ts           dedo virtual: mouse → sonda → força
     calibration.ts         estado da calibração, localStorage, exportar/importar JSON
   ui/                      INTERFACE (DOM puro)
-    panel.ts               painel lateral: gráfico, calibração, dedo, visualização
-    forceGraph.ts          gráfico força × profundidade (canvas 2D)
+    shell.ts               moldura: barra do topo, situação da mão, primeiros passos, Como usar, câmera
+    panel.ts               gaveta de configurações: cenário, mão, exibição e Avançado (calibração)
+    presets.ts             predefinições (Gato / Raio-X, bexiga), opções de exibição, preferências salvas
 tests/                     Vitest
   springForce.test.ts      eq. 1: continuidade, ramos, monotonia
   physics.test.ts          malha, incorporação, estabilidade, rins e bexiga
@@ -205,7 +207,9 @@ stateDiagram-v2
 
 - **`calibration.ts`:** objeto `Calibration` (rins, bexiga, dedo). Salva no `localStorage` (com try/catch) e exporta/importa JSON. `sanitize()` aceita arquivos incompletos.
 - **`panel.ts`:** monta o painel em DOM puro. Os controles deslizantes são descritos por tabelas (`TISSUE_SLIDERS`, `BLADDER_SLIDERS`, `PROBE_SLIDERS`) e podem usar escala log. Mudanças chegam ao `main.ts` por callbacks.
-- **`forceGraph.ts`:** desenha a curva atual e a anterior num canvas.
+- **`shell.ts`:** a moldura sempre visível (barra do topo, indicador da mão, Recentrar, primeiros passos, cartão Como usar, janela da câmera).
+- **`presets.ts`:** predefinições de visualização e da bexiga, valores padrão das opções de exibição e as preferências da interface salvas no `localStorage`.
+- O que cada controle faz para quem usa está em [CONFIGURACOES.md](CONFIGURACOES.md).
 
 ### 4.11 `src/main.ts`: montagem e laço de quadros
 

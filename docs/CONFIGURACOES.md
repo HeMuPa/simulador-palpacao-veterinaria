@@ -9,7 +9,7 @@ Para rodar o simulador, veja o [README](../README.md). Para entender o código, 
 ## Sumário
 
 1. [Como o modelo funciona, em um minuto](#1-como-o-modelo-funciona-em-um-minuto)
-2. [Na tela](#2-na-tela): barra do topo, mão e retorno da palpação
+2. [Na tela](#2-na-tela): barra do topo e mão
 3. [Configurações](#3-configurações-a-engrenagem): cenário, mão e exibição
 4. [Avançado](#4-avançado): calibração do modelo
 5. [Voltar ao padrão, salvar e compartilhar](#5-voltar-ao-padrão-salvar-e-compartilhar)
@@ -32,9 +32,9 @@ Para rodar o simulador, veja o [README](../README.md). Para entender o código, 
 
 | Controle | O que faz |
 |---|---|
-| **Gato** | O gato como na consulta: pelagem por fora, órgãos escondidos. É a visão para treinar o tato. |
-| **Raio-X** | O gato vira um vidro azulado com o contorno realçado, e os rins e a bexiga aparecem por dentro, com as cores reais. Serve para conferir onde está o órgão que você procura. |
-| **Órgãos** | Só os rins e a bexiga, sem o resto do corpo. |
+| **Gato** | O gato como na consulta: pelagem por fora, órgãos escondidos sob a pele. É a visão para treinar o tato. |
+| **Raio-X** | O gato vira um vidro azulado com o contorno realçado, e os órgãos aparecem por dentro, opacos e com as cores reais. Serve para conferir onde está o órgão que você procura. |
+| Ícone **?** | Abre o cartão **Como usar**: como mover o dedo, apertar, recentrar, girar a vista, usar o Raio-X e as configurações. Clique de novo, em **Continuar** ou **Esc** para fechar. |
 | Ícone de câmera | Abre uma janela pequena com a imagem da webcam e o esqueleto da mão detectado. Use quando a mão não for reconhecida. |
 | Ícone de engrenagem | Abre as [Configurações](#3-configurações-a-engrenagem). **Esc** fecha. |
 
@@ -46,13 +46,11 @@ Para rodar o simulador, veja o [README](../README.md). Para entender o código, 
   - laranja: câmera bloqueada ou com erro. Clique no indicador para abrir a câmera.
 - **Recentrar mão** (tecla **R**): coloca o dedo virtual logo à frente da pele do gato, na posição atual da sua mão. Use sempre que o dedo "fugir" ou depois de mudar de posição na cadeira.
 - **Primeiros passos:** na abertura, um cartão com três passos (permitir a câmera, mostrar a mão, **Começar**) marca ✓ sozinho. Se a câmera falhar, ele mostra o motivo e um botão **Tentar de novo**. **Explorar sem a mão** fecha o cartão para só olhar o modelo.
+- **Como usar:** ao clicar em **Começar**, os primeiros passos dão lugar às instruções de uso, com o botão **Continuar**. Elas podem ser revistas a qualquer momento pelo **?** no canto superior direito.
 
-### Retorno da palpação (rodapé)
+### Durante a palpação
 
-Aparece só enquanto o dedo toca o gato:
-
-- **Nome da estrutura sob o dedo:** Pele, Rim direito, Rim esquerdo ou Bexiga. Um órgão aparece quando recebe mais de 0,05 N; antes disso, você está sentindo só a pele e o tecido em volta.
-- **Linha de pressão:** uma linha fina que cresce com a força do dedo. Fica cheia por volta de 4 N, e cresce mais rápido nos toques leves.
+A tela não mostra o nome do órgão tocado nem a força aplicada: a intenção é treinar o tato, não ler uma resposta. Para conferir onde está um órgão, use o **Raio-X**.
 
 ---
 
@@ -80,9 +78,9 @@ O enchimento controla duas coisas: a força da urina empurrando as paredes para 
 
 | Opção | Padrão | O que mostra |
 |---|---|---|
-| **Pelagem realista** | ligada | O gato com textura de pelagem. Desligada, aparece um xadrez que mostra o quanto a pele estica (útil para depuração). |
+| **Consultório ao fundo** | ligada | A mesa, o piso e os armários do consultório. Desligada, o gato fica sozinho sobre um fundo escuro, sem distrações (bom para projetar em aula), e a câmera gira livremente, inclusive para olhar o gato por baixo; com o consultório, ela não desce abaixo do tampo da mesa. |
+| **Pele quadriculada (mostra o esticamento)** | desligada | Troca a pelagem por um xadrez: os quadrados se esticam e se comprimem com a pele, o que deixa a deformação bem visível. Útil para explicar o modelo e para depuração. |
 | **Cores de deformação nos órgãos** | ligada | Pinta os órgãos conforme o quanto estão deformados: cor natural em repouso, amarelo no meio do caminho e vermelho a partir de 25% de deformação. |
-| **Medições detalhadas** | desligada | Para professores e calibração: um painel com a força no dedo (N), a profundidade (mm), a força em cada órgão e o gráfico força × profundidade da palpação atual e da anterior. |
 
 ### Botões no fim do painel
 
@@ -152,7 +150,6 @@ O rim foi ajustado para a faixa da curva de rim do artigo (≈ 0,24 N a 8 mm com
 | Controle | Padrão | Faixa | Efeito |
 |---|---|---|---|
 | **Raio do dedo** | 6 mm | 3 a 10 mm | O tamanho da esfera que empurra o tecido (a área de contato). Maior: a força se espalha, o toque fica menos pontual e é preciso mais força para afundar. Na tela, a esfera nunca aparece com menos de 12 mm, para ficar visível. |
-| **Profundidade máxima** | 10 mm | 2 a 15 mm | Só a escala do eixo de profundidade do gráfico força × profundidade (em Medições detalhadas). Não limita o dedo. |
 
 #### Os filtros de movimento
 
@@ -195,7 +192,7 @@ Os valores são em milímetros. O padrão é o volume inteiro; o botão **Volume
 
 Ajuste fino da visualização, órgão por órgão: **Opaco**, **Translúcido** (no gato, **Raio-X**) ou **Oculto**. Os grupos são Gato, Rins, Bexiga, Pele, Fígado, Estômago, Intestinos e Pâncreas.
 
-A **Pele** é a pele anatômica do modelo de órgãos. Ela fica oculta por padrão porque a pelagem do gato já faz esse papel; o dedo aperta o gato visível. Mexer em qualquer órgão aqui torna a visualização "personalizada", e nenhum botão da barra do topo fica marcado.
+Por padrão, todos os órgãos ficam **opacos**, exceto a **Pele**: ela é a pele anatômica do modelo de órgãos e fica oculta porque a pelagem do gato já faz esse papel; o dedo aperta o gato visível. Para ver os rins e a bexiga através das outras vísceras, deixe fígado, estômago, intestinos e pâncreas translúcidos ou ocultos. Mexer em qualquer órgão aqui torna a visualização "personalizada", e nenhum botão da barra do topo fica marcado.
 
 ### 4.5 Desempenho e depuração
 
@@ -236,8 +233,8 @@ Cada navegador e cada computador tem o seu. Para levar uma calibração adiante,
 | Valores padrão dos tecidos e da bexiga | `src/physics/params.ts` (`DEFAULT_KIDNEY`, `DEFAULT_BLADDER`, `DEFAULT_FILL`, `DEFAULT_SKIN`) |
 | Padrões do dedo e dos filtros; salvar, exportar e importar | `src/app/calibration.ts` (`defaultCalibration`, `ProbeParams`) |
 | Os controles do painel (nome, faixa, escala, texto de ajuda) | `src/ui/panel.ts` (`TISSUE_SLIDERS`, `BLADDER_SLIDERS`, `SENSITIVITY`, `PROBE_SLIDERS`) |
-| Predefinições (Gato / Raio-X / Órgãos, bexiga) e preferências da interface | `src/ui/presets.ts` |
-| Barra do topo, mão, primeiros passos, retorno da palpação, câmera | `src/ui/shell.ts` e `index.html` |
+| Predefinições (Gato / Raio-X, bexiga), opções de exibição e preferências da interface | `src/ui/presets.ts` |
+| Barra do topo, mão, primeiros passos, Como usar, câmera | `src/ui/shell.ts` e `index.html` |
 | Como cada mudança chega à física e à cena | `src/main.ts` (`onCalibration`, `onToggle`, `applyViewMode`) |
 | A mola não linear (eq. 1 do artigo) | `src/physics/springForce.ts` |
 | Fixação e amortecimento por ponto | `src/physics/softBody.ts` (`derive`) |

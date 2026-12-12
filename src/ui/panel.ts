@@ -87,8 +87,6 @@ const PROBE_SLIDERS: SliderSpec[] = [
   { key: 'handDCutoff', label: 'Corte da velocidade (luva)', min: 0.1, max: 10, log: true, format: hz,
     hint: 'Suavização da velocidade do filtro 1€ da luva. Quase nunca precisa mudar (1 Hz).' },
   { key: 'radiusMm', label: 'Raio do dedo', min: 3, max: 10, step: 0.5, format: (v) => `${num(v, 1)} mm` },
-  { key: 'maxDepthMm', label: 'Profundidade máxima', min: 2, max: 15, step: 0.5, format: (v) => `${num(v, 1)} mm`,
-    hint: 'Escala do eixo X do gráfico força × profundidade.' },
   { key: 'activationRadiusMm', label: 'Raio do cilindro', min: 0, max: 80, step: 1, format: (v) => `${num(v, 0)} mm`,
     hint: 'Raio da base do cilindro de nós ativos (azul-claro), centrado no dedo. 0 = volume inteiro.' },
   { key: 'activationHeightMm', label: 'Altura do cilindro', min: 0, max: 120, step: 1, format: (v) => `${num(v, 0)} mm`,
@@ -156,9 +154,9 @@ export class Panel {
     // ---------------------------------------------------------- exibição
     const display = card(root, 'Exibição');
     const displayToggles: [ToggleName, string][] = [
-      ['fur', 'Pelagem realista'],
+      ['clinic', 'Consultório ao fundo'],
+      ['checker', 'Pele quadriculada (mostra o esticamento)'],
       ['strain', 'Cores de deformação nos órgãos'],
-      ['measurements', 'Medições detalhadas (força, profundidade e gráfico)'],
     ];
     for (const [name, label] of displayToggles) display.append(this.toggle(name, label));
 

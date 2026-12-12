@@ -1,9 +1,6 @@
 import type { HandPhase } from '../app/handTracker';
 import { VIEW_PRESETS, type ViewPreset } from './presets';
 
-/** Força no dedo (N) que enche a linha de pressão (escala suave, sem faixas nem rótulos). */
-const PRESSURE_FULL_N = 4;
-
 export interface ShellCallbacks {
   onViewPreset(id: ViewPreset): void;
   /** true se recentrou (havia mão). */
@@ -11,16 +8,12 @@ export interface ShellCallbacks {
   onRetryCamera(): void;
 }
 
-/** Tempo (ms) que o retorno continua na tela depois que o dedo solta (evita piscar). */
-const FEEDBACK_LINGER_MS = 600;
-
 /**
  * A "moldura" do simulador em volta da cena 3D: barra do topo (o que ver, câmera,
- * configurações), situação da mão e Recentrar, primeiros passos, retorno da palpação e
- * a janela da câmera. A gaveta de configurações em si é o Panel.
+ * configurações, ajuda), situação da mão e Recentrar, primeiros passos, o cartão
+ * "Como usar" e a janela da câmera. A gaveta de configurações em si é o Panel.
  */
 export class Shell {
-  readonly graph = byId<HTMLCanvasElement>('graph');
   private readonly viewButtons = new Map<ViewPreset, HTMLButtonElement>();
   private readonly chip = byId('hand-chip');
   private readonly chipText = byId('hand-chip-text');
@@ -29,18 +22,14 @@ export class Shell {
   private readonly startBtn = byId<HTMLButtonElement>('btn-start');
   private readonly retryBtn = byId<HTMLButtonElement>('btn-retry');
   private readonly onbError = byId('onboarding-error');
-  private readonly feedback = byId('feedback');
-  private readonly feedbackOrgan = byId('feedback-organ');
-  private readonly pressureLine = byId('pressure-line');
-  private readonly pressureFill = byId('pressure-fill');
+  private readonly help = byId('help');
+  private readonly helpBtn = byId('btn-help');
   private readonly pip = byId('camera-pip');
   private readonly cameraBtn = byId('btn-camera');
   private readonly settingsBtn = byId('btn-settings');
   private readonly drawer = byId('panel');
-  private readonly hud = byId('hud');
   private started = false;
   private phase: HandPhase = 'carregando';
-  private lastTouch = -Infinity;
 
   constructor(cb: ShellCallbacks) {
     const seg = byId('view-presets');
@@ -55,14 +44,17 @@ export class Shell {
     }
 
     const recenter = () => {
-      if (cb.onRecenter()) this.finishOnboarding();
-      else this.flashChip();
+      if (!cb.onRecenter()) { this.flashChip(); return; }
+      // na primeira vez (Começar), os primeiros passos dão lugar ao "Como usar"
+      if (!this.started) { this.finishOnboarding(); this.setHelpOpen(true); }
     };
     this.recenterBtn.onclick = recenter;
     this.startBtn.onclick = recenter;
     this.retryBtn.onclick = () => cb.onRetryCamera();
     byId('btn-skip').onclick = () => this.finishOnboarding();
     byId('btn-onb-camera').onclick = () => this.setCameraVisible(true);
+    this.helpBtn.onclick = () => this.setHelpOpen(this.help.hidden !== false);
+    byId('btn-help-close').onclick = () => this.setHelpOpen(false);
     this.chip.onclick = () => this.setCameraVisible(!this.cameraVisible);
     this.cameraBtn.onclick = () => this.setCameraVisible(!this.cameraVisible);
     byId('pip-close').onclick = () => this.setCameraVisible(false);
@@ -70,7 +62,7 @@ export class Shell {
 
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
-      if (e.key === 'Escape') this.setSettingsOpen(false);
+      if (e.key === 'Escape') { this.setSettingsOpen(false); this.setHelpOpen(false); }
       if ((e.key === 'r' || e.key === 'R') && !e.repeat) recenter();
     });
     this.recenterBtn.hidden = true;
@@ -85,14 +77,18 @@ export class Shell {
     this.cameraBtn.setAttribute('aria-pressed', String(on));
   }
 
+  /** Cartão "Como usar". Enquanto aberto, os primeiros passos (se ainda não acabaram) saem da frente. */
+  setHelpOpen(open: boolean): void {
+    this.help.hidden = !open;
+    this.helpBtn.setAttribute('aria-expanded', String(open));
+    this.onboarding.hidden = open || this.started;
+    if (open) byId('btn-help-close').focus();
+  }
+
   setSettingsOpen(open: boolean): void {
     this.drawer.hidden = !open;
     this.settingsBtn.setAttribute('aria-expanded', String(open));
     document.body.classList.toggle('settings-open', open);
-  }
-
-  setMeasurementsVisible(on: boolean): void {
-    this.hud.hidden = !on;
   }
 
   /** Destaca a predefinição ativa (ou nenhuma, se personalizada). */
@@ -123,22 +119,6 @@ export class Shell {
         ? 'O navegador bloqueou a câmera. Clique no ícone de câmera na barra de endereço, permita o acesso e tente de novo.'
         : 'Não foi possível iniciar a câmera ou o detector de mãos. Verifique se outra aba ou programa não está usando a câmera e tente de novo.';
       byId('onboarding-error-detail').textContent = detail ? `Detalhe: ${detail}` : '';
-    }
-  }
-
-  /** Retorno da palpação: estrutura sob o dedo e força (N) numa linha discreta, ou null se não toca. */
-  setFeedback(touch: { organ: string; forceN: number } | null): void {
-    const now = performance.now();
-    if (touch) {
-      this.lastTouch = now;
-      this.feedback.hidden = false;
-      if (this.feedbackOrgan.textContent !== touch.organ) this.feedbackOrgan.textContent = touch.organ;
-      // raiz quadrada: a linha responde bem aos toques leves e cresce devagar no fim
-      const fill = Math.sqrt(Math.min(1, Math.max(0, touch.forceN / PRESSURE_FULL_N)));
-      this.pressureFill.style.width = `${(fill * 100).toFixed(1)}%`;
-      this.pressureLine.setAttribute('aria-valuenow', String(Math.round(fill * 100)));
-    } else if (now - this.lastTouch > FEEDBACK_LINGER_MS) {
-      this.feedback.hidden = true;
     }
   }
 

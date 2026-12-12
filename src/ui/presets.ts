@@ -1,26 +1,26 @@
 import type { ViewMode } from '../app/organs';
 import { defaultCalibration } from '../app/calibration';
 
-export type ViewPreset = 'gato' | 'raiox' | 'orgaos';
-export type ToggleName = 'fur' | 'strain' | 'measurements' | 'oit' | 'nodes' | 'clipPlanes';
+export type ViewPreset = 'gato' | 'raiox';
+export type ToggleName = 'clinic' | 'checker' | 'strain' | 'oit' | 'nodes' | 'clipPlanes';
+
+/** Todos os órgãos opacos; a pele anatômica fica oculta (a pelagem do gato faz esse papel). */
+const ORGANS: Record<string, ViewMode> = {
+  kidneys: 'opaco', bladder: 'opaco', skin: 'oculto', liver: 'opaco', stomach: 'opaco', intestines: 'opaco', pancreas: 'opaco',
+};
 
 /** O que ver: cada predefinição fixa o modo de todos os grupos de visualização. */
 export const VIEW_PRESETS: Record<ViewPreset, { label: string; title: string; modes: Record<string, ViewMode> }> = {
   gato: {
     label: 'Gato',
     title: 'O gato como na consulta: os órgãos ficam sob a pele.',
-    modes: { cat: 'opaco', kidneys: 'opaco', bladder: 'opaco', skin: 'oculto', liver: 'translucido', stomach: 'translucido', intestines: 'translucido', pancreas: 'oculto' },
+    modes: { cat: 'opaco', ...ORGANS },
   },
   raiox: {
     label: 'Raio-X',
-    // 'translucido' no gato = material de raio-X (só o contorno aparece); sem as vísceras de contexto
-    title: 'O gato vira um contorno transparente: veja os rins e a bexiga enquanto palpa.',
-    modes: { cat: 'translucido', kidneys: 'opaco', bladder: 'opaco', skin: 'oculto', liver: 'oculto', stomach: 'oculto', intestines: 'oculto', pancreas: 'oculto' },
-  },
-  orgaos: {
-    label: 'Órgãos',
-    title: 'Só os órgãos palpáveis: rins e bexiga.',
-    modes: { cat: 'oculto', kidneys: 'opaco', bladder: 'opaco', skin: 'oculto', liver: 'oculto', stomach: 'oculto', intestines: 'oculto', pancreas: 'oculto' },
+    // 'translucido' no gato = material de raio-X (vidro azulado, contorno realçado)
+    title: 'O gato vira um vidro transparente: veja os órgãos enquanto palpa.',
+    modes: { cat: 'translucido', ...ORGANS },
   },
 };
 
@@ -32,7 +32,7 @@ export const BLADDER_PRESETS: { label: string; fullness: number }[] = [
 ];
 
 export const TOGGLE_DEFAULTS: Record<ToggleName, boolean> = {
-  fur: true, strain: true, measurements: false, oit: true, nodes: false, clipPlanes: false,
+  clinic: true, checker: false, strain: true, oit: true, nodes: false, clipPlanes: false,
 };
 
 /** Estado da interface lembrado entre visitas (não é calibração). */

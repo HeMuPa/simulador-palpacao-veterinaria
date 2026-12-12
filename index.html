@@ -17,6 +17,9 @@
           <div id="brand">Palpação felina</div>
           <div id="view-presets" class="segmented glass" role="group" aria-label="O que ver"></div>
           <div id="top-actions">
+            <button type="button" id="btn-help" class="icon-btn glass" title="Como usar" aria-label="Como usar" aria-expanded="false" aria-controls="help">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.3a2.7 2.7 0 0 1 5.2 1c0 1.8-2.6 2.2-2.6 4"/><path d="M12 17.4v.1" stroke-linecap="round" stroke-width="2.4"/></svg>
+            </button>
             <button type="button" id="btn-camera" class="icon-btn glass" title="Ver a câmera" aria-label="Ver a câmera" aria-pressed="false">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>
             </button>
@@ -32,12 +35,6 @@
             <span class="dot"></span><span id="hand-chip-text">Ligando a câmera…</span>
           </button>
           <button type="button" id="btn-recenter" class="primary" title="Coloca seu dedo de volta em frente ao gato (tecla R)">Recentrar mão <kbd>R</kbd></button>
-        </div>
-
-        <!-- retorno da palpação: só aparece enquanto o dedo toca o gato -->
-        <div id="feedback" class="glass" aria-live="polite" hidden>
-          <span id="feedback-organ">Pele</span>
-          <div id="pressure-line" role="meter" aria-label="Pressão do dedo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pressure-fill"></i></div>
         </div>
 
         <!-- primeiros passos: some depois do primeiro Recentrar -->
@@ -58,43 +55,24 @@
             <button type="button" id="btn-onb-camera">Ver a câmera</button>
             <button type="button" id="btn-skip" class="link">Explorar sem a mão</button>
           </div>
-          <p class="tips">Depois: aproxime a mão da tela para apertar · arraste para girar · roda do mouse para zoom</p>
         </section>
 
-        <!-- medições detalhadas (professores): ligadas nas configurações -->
-        <div id="hud" class="glass" hidden>
-          <div id="hud-force"><span id="hud-force-value">0,00</span> N</div>
-          <div id="hud-bar"><div id="hud-bar-fill"></div></div>
-          <div id="hud-depth">Profundidade: 0,0 mm</div>
-          <div id="hud-organs">
-            <div id="hud-organs-title">Força nos órgãos</div>
-            <div id="hud-organs-max"><span id="hud-organs-max-value">0,00</span> N máx.</div>
-            <div class="hud-gauge" data-region="kidney_right">
-              <div class="hud-gauge-label">Rim direito</div>
-              <div class="hud-gauge-row">
-                <div class="hud-gauge-bar"><div class="hud-gauge-fill"></div></div>
-                <span class="hud-gauge-value">0,00 N</span>
-              </div>
-            </div>
-            <div class="hud-gauge" data-region="kidney_left">
-              <div class="hud-gauge-label">Rim esquerdo</div>
-              <div class="hud-gauge-row">
-                <div class="hud-gauge-bar"><div class="hud-gauge-fill"></div></div>
-                <span class="hud-gauge-value">0,00 N</span>
-              </div>
-            </div>
-            <div class="hud-gauge" data-region="bladder">
-              <div class="hud-gauge-label">Bexiga</div>
-              <div class="hud-gauge-row">
-                <div class="hud-gauge-bar"><div class="hud-gauge-fill"></div></div>
-                <span class="hud-gauge-value">0,00 N</span>
-              </div>
-            </div>
+        <!-- como usar: aparece depois de Começar e pelo botão ? da barra do topo -->
+        <section id="help" class="glass" aria-labelledby="help-title" hidden>
+          <h2 id="help-title">Como usar</h2>
+          <dl id="help-list">
+            <div><dt>Mover o dedo</dt><dd>O dedo virtual (a bolinha laranja) segue a ponta do seu indicador. Mova a mão para os lados, para cima e para baixo para escolher onde tocar.</dd></div>
+            <div><dt>Apertar</dt><dd>Aproxime a mão da câmera para afundar o dedo no gato; afaste para soltar.</dd></div>
+            <div><dt>Recentrar</dt><dd>Se o dedo sair do lugar ou você mudar de posição, aperte <kbd>R</kbd> ou clique em <b>Recentrar mão</b>.</dd></div>
+            <div><dt>Girar a vista</dt><dd>Arraste com o mouse para girar; use a roda do mouse para aproximar ou afastar.</dd></div>
+            <div><dt>Raio-X</dt><dd>No topo, troque de <b>Gato</b> para <b>Raio-X</b> para ver onde estão os órgãos.</dd></div>
+            <div><dt>Configurações</dt><dd>Na engrenagem: bexiga vazia, média ou cheia, sensibilidade da mão e o consultório ao fundo.</dd></div>
+          </dl>
+          <div class="buttons">
+            <button type="button" id="btn-help-close" class="primary">Continuar</button>
+            <span class="tips">Para rever, clique em <b>?</b> no canto superior direito.</span>
           </div>
-          <div id="hud-graph-title">Força × profundidade</div>
-          <canvas id="graph"></canvas>
-          <div class="legend"><span class="now">palpação atual</span><span class="prev">anterior</span></div>
-        </div>
+        </section>
 
         <!-- câmera: janela pequena, só quando pedida -->
         <div id="camera-pip" class="glass" hidden>

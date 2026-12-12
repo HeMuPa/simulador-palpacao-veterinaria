@@ -22,9 +22,6 @@ import {
 } from './app/calibration';
 import { Panel } from './ui/panel';
 import { Shell } from './ui/shell';
-import { drawForceGraph } from './ui/forceGraph';
-
-const fmt = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
 
 /** Metros no plano da vista para um deslocamento de 1 quadro (ganho 1). */
 const HAND_XY_SCALE = 0.14;
@@ -75,16 +72,21 @@ async function main(): Promise<void> {
   const scene = new Scene(engine);
   // O GLB e a física usam o mesmo referencial destro (+X caudal, +Y dorsal, +Z esquerda do gato)
   scene.useRightHandedSystem = true;
-  scene.clearColor = Color4.FromHexString('#cfe0dcff');
+  const CLINIC_BACKGROUND = Color4.FromHexString('#cfe0dcff');
+  const PLAIN_BACKGROUND = new Color4(0.05, 0.06, 0.08, 1);
+  scene.clearColor = CLINIC_BACKGROUND.clone();
   scene.skipPointerMovePicking = true;
   scene.useOrderIndependentTransparency = true;
 
-  // vista de três quartos, de cima; não desce abaixo do tampo da mesa do consultório
+  // vista de três quartos, de cima. Com o consultório, não desce abaixo do tampo da mesa;
+  // sem ele, gira livre até olhar o gato por baixo.
+  const CLINIC_BETA_LIMIT = 1.72;
+  const FREE_BETA_LIMIT = Math.PI - 0.01;
   const camera = new ArcRotateCamera('camera', Math.PI / 2 + 0.45, 1.18, 0.9, Vector3.Zero(), scene);
   camera.minZ = 0.005;
   camera.lowerRadiusLimit = 0.06;
   camera.upperRadiusLimit = 2.2;
-  camera.upperBetaLimit = 1.72;
+  camera.upperBetaLimit = CLINIC_BETA_LIMIT;
   camera.wheelDeltaPercentage = 0.02;
   camera.panningSensibility = 4000;
   camera.attachControl(canvas, true);
@@ -327,8 +329,13 @@ async function main(): Promise<void> {
       if (name === 'strain') organs.forEach((o) => { o.showStrain = value; o.invalidate(); });
       if (name === 'nodes') organs.forEach((o) => { o.showNodes = value; });
       if (name === 'clipPlanes') setClipGizmoEnabled(clipGizmo, value);
-      if (name === 'fur') applyFur(value);
-      if (name === 'measurements') shell.setMeasurementsVisible(value);
+      if (name === 'checker') applyFur(!value);
+      if (name === 'clinic') {
+        clinic.setVisible(value);
+        scene.clearColor = (value ? CLINIC_BACKGROUND : PLAIN_BACKGROUND).clone();
+        camera.upperBetaLimit = value ? CLINIC_BETA_LIMIT : FREE_BETA_LIMIT;
+        if (camera.beta > camera.upperBetaLimit) camera.beta = camera.upperBetaLimit; // volta para cima da mesa
+      }
     },
     onCalibration: (next, changed) => {
       cal = next;
@@ -350,30 +357,9 @@ async function main(): Promise<void> {
 
   void tracker.start();
 
-  // HUD
-  const hudForce = document.getElementById('hud-force-value')!;
-  const hudBar = document.getElementById('hud-bar-fill')!;
-  const hudDepth = document.getElementById('hud-depth')!;
-  const hudOrganMax = document.getElementById('hud-organs-max-value')!;
-  const GAUGE_FULL_N = 4;
-  const ORGAN_GAUGE_FULL_N = 1;
-  const ORGAN_GAUGE_SMOOTH = 0.06;
-  const organGauges = (['kidney_right', 'kidney_left', 'bladder'] as const).map((id) => {
-    const el = document.querySelector(`.hud-gauge[data-region="${id}"]`)!;
-    return {
-      region: REGION[id],
-      el,
-      fill: el.querySelector('.hud-gauge-fill') as HTMLElement,
-      value: el.querySelector('.hud-gauge-value') as HTMLElement,
-      smooth: 0,
-    };
-  });
   const totalNodes = body.n;
   const totalSprings = body.topo.springA.length;
   let lastStats = 0;
-  /** Força num órgão (N, suavizada) a partir da qual ele é "a estrutura sob o dedo". */
-  const ORGAN_FELT_N = 0.05;
-  const ORGAN_NAMES = ['Rim direito', 'Rim esquerdo', 'Bexiga'];
 
   engine.runRenderLoop(() => {
     try {
@@ -398,31 +384,6 @@ async function main(): Promise<void> {
       for (const o of organs) o.sync(stepped);
       if (stepped) cat.sync();
       palpation.afterPhysics(dt);
-
-      const organAlpha = 1 - Math.exp(-dt / ORGAN_GAUGE_SMOOTH);
-      let peak = 0, peakIdx = -1;
-      organGauges.forEach((g, i) => {
-        g.smooth += (body.organForce[g.region] - g.smooth) * organAlpha;
-        if (g.smooth > peak) { peak = g.smooth; peakIdx = i; }
-      });
-      // retorno para o aluno: o que está sob o dedo e quanta pressão
-      shell.setFeedback(palpation.contacting
-        ? { organ: peak > ORGAN_FELT_N ? ORGAN_NAMES[peakIdx] : 'Pele', forceN: palpation.force }
-        : null);
-      // medições detalhadas (professores), só quando ligadas
-      if (!document.getElementById('hud')!.hidden) {
-        hudForce.textContent = fmt(palpation.force, 2);
-        hudBar.style.width = `${Math.min(100, (palpation.force / GAUGE_FULL_N) * 100)}%`;
-        hudDepth.textContent = `Profundidade: ${fmt(palpation.depth * 1000, 1)} mm`;
-        hudOrganMax.textContent = fmt(peak, 2);
-        organGauges.forEach((g, i) => {
-          const shown = g.smooth < 5e-4 ? 0 : g.smooth;
-          g.value.textContent = `${fmt(shown, 2)} N`;
-          g.fill.style.width = `${Math.min(100, (shown / ORGAN_GAUGE_FULL_N) * 100)}%`;
-          g.el.classList.toggle('peak', i === peakIdx && peak > 0.02);
-        });
-        drawForceGraph(shell.graph, palpation.current, palpation.previous, cal.probe.maxDepthMm);
-      }
 
       const now = performance.now();
       if (now - lastStats > 250) {

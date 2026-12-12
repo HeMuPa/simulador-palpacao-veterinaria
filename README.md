@@ -28,11 +28,11 @@ Para entender o código (módulos, fluxo de dados e decisões de arquitetura), v
 ## Como usar
 
 1. Permita o uso da câmera e mostre a mão aberta, com a palma de frente para ela.
-2. Clique em **Começar** (depois, **Recentrar mão** ou a tecla **R**): o dedo virtual aparece logo à frente do gato.
-3. Aproxime a mão da tela para apertar e afaste para soltar. Enquanto o dedo toca o gato, o rodapé mostra a estrutura sob o dedo e uma linha com a pressão.
+2. Clique em **Começar** (depois, **Recentrar mão** ou a tecla **R**): o dedo virtual aparece logo à frente do gato, e um cartão explica como usar (reveja pelo **?** no canto superior direito).
+3. Aproxime a mão da tela para apertar e afaste para soltar.
 
 - **Girar a câmera:** arraste na cena. **Zoom:** roda do mouse.
-- **Barra do topo:** **Gato / Raio-X / Órgãos** mudam o que se vê; o ícone de câmera mostra a webcam; a engrenagem abre as configurações (cenário da bexiga, sensibilidade da mão, exibição e, recolhida em **Avançado**, a calibração do modelo).
+- **Barra do topo:** **Gato / Raio-X** mudam o que se vê; o ícone de câmera mostra a webcam; a engrenagem abre as configurações (cenário da bexiga, sensibilidade da mão, exibição e, recolhida em **Avançado**, a calibração do modelo).
 
 O que cada configuração faz, em linguagem de quem usa (com os valores padrão e a referência de calibração), está em **[docs/CONFIGURACOES.md](docs/CONFIGURACOES.md)**.
 
@@ -47,7 +47,7 @@ src/physics/               física pura em TypeScript (sem Babylon): testável n
   embedding.ts             liga o mesh visível aos tetraedros (pesos baricêntricos)
   organs.ts, params.ts     rins e bexiga: fixações e parâmetros padrão
 src/app/                   integração com Babylon: órgãos, dedo virtual, calibração
-src/ui/                    painel e gráfico
+src/ui/                    moldura, gaveta de configurações e predefinições
 tests/                     testes (Vitest)
 ```
 
