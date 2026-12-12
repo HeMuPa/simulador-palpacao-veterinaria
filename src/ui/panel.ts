@@ -73,6 +73,11 @@ const SENSITIVITY: SliderSpec = {
   hint: 'Quanto o dedo virtual anda quando você move a mão. Aumente se precisar mover muito a mão.',
 };
 
+const DEPTH: SliderSpec = {
+  key: 'depthGain', label: 'Profundidade do aperto', min: 0.3, max: 4, step: 0.05, format: (v) => `× ${num(v, 2)}`,
+  hint: 'Quanto o dedo afunda quando você aproxima a mão da câmera a partir da posição do Recentrar. Aumente se precisar chegar muito perto da câmera para apertar.',
+};
+
 const PROBE_SLIDERS: SliderSpec[] = [
   { key: 'minCutoff', label: 'Corte do dedo (repouso)', min: 0.1, max: 10, log: true, format: hz,
     hint: 'Filtro 1€ da ponta do indicador. Mais baixo: dedo parado mais estável. Mais alto: já reage a um movimento pequeno.' },
@@ -322,8 +327,12 @@ export class Panel {
     this.renderTissue();
     this.renderProbe();
     this.renderBounds();
+    const probe = this.cal.probe as unknown as Record<string, number>;
+    const probeDefaults = defaultCalibration().probe;
     this.sensitivityBody.replaceChildren(
-      slider(SENSITIVITY, this.cal.probe as unknown as Record<string, number>, defaultCalibration().probe.gain, () => this.cb.onCalibration(this.cal, 'probe')),
+      slider(SENSITIVITY, probe, probeDefaults.gain, () => this.cb.onCalibration(this.cal, 'probe')),
+      // ajuste manual da profundidade desliga o reajuste automático a cada Recentrar
+      slider(DEPTH, probe, probeDefaults.depthGain, () => this.cb.onCalibration(this.cal, 'probe')),
     );
     this.markBladder();
   }

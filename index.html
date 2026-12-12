@@ -34,26 +34,68 @@
           <button type="button" id="hand-chip" class="chip glass" data-state="carregando" title="Ver a câmera">
             <span class="dot"></span><span id="hand-chip-text">Ligando a câmera…</span>
           </button>
-          <button type="button" id="btn-recenter" class="primary" title="Coloca seu dedo de volta em frente ao gato (tecla R)">Recentrar mão <kbd>R</kbd></button>
+          <button type="button" id="btn-recenter" class="primary" title="A posição da sua mão agora passa a ser o dedo encostado no gato (tecla R)">Recentrar mão <kbd>R</kbd></button>
         </div>
 
-        <!-- primeiros passos: some depois do primeiro Recentrar -->
+        <!-- tela inicial: câmera com guia de enquadramento; some depois do primeiro Recentrar -->
         <section id="onboarding" class="glass" aria-labelledby="onboarding-title">
           <h2 id="onboarding-title">Vamos começar</h2>
-          <ol id="onboarding-steps">
-            <li data-step="camera"><span>Permita o uso da câmera</span></li>
-            <li data-step="hand"><span>Mostre a mão aberta, com a palma de frente para a câmera</span></li>
-            <li data-step="start"><span>Clique em <b>Começar</b>: seu dedo aparece em frente ao gato</span></li>
-          </ol>
+          <p class="lead">Permita o uso da câmera e mostre a mão aberta, com a palma de frente para ela, dentro da área marcada.</p>
+          <div id="setup-stage" data-framing="carregando">
+            <div id="setup-mirror">
+              <video id="setup-video" playsinline autoplay muted></video>
+              <canvas id="setup-overlay"></canvas>
+            </div>
+            <div id="setup-zone" aria-hidden="true"></div>
+          </div>
+          <!-- distância da mão até a câmera, pelo tamanho da palma na imagem -->
+          <div id="setup-gauge" aria-hidden="true">
+            <div class="gauge-track"><span id="setup-gauge-zone"></span><span id="setup-gauge-mark" hidden></span></div>
+            <div class="gauge-labels"><span>Longe</span><span id="setup-gauge-ideal">Distância boa</span><span>Perto</span></div>
+          </div>
+          <!-- o que está sendo medido na mão, ao vivo -->
+          <ul id="setup-checks" aria-hidden="true">
+            <li data-check="aberta"><span class="ck"></span>Mão aberta<span class="val"></span></li>
+            <li data-check="frente"><span class="ck"></span>Palma de frente<span class="val"></span></li>
+            <li data-check="empe"><span class="ck"></span>Dedos para cima<span class="val"></span></li>
+            <li data-check="distancia"><span class="ck"></span>Distância<span class="val"></span></li>
+          </ul>
+          <p id="setup-status" role="status" data-framing="carregando"><span class="dot"></span><span id="setup-status-text">Ligando a câmera…</span></p>
+          <p id="setup-note">Ao começar, a posição da sua mão naquele momento vira o dedo <b>encostado na pele</b> do gato. Dali, aproxime a mão da câmera para apertar e afaste para soltar. A tecla <kbd>R</kbd> marca uma nova posição quando quiser.</p>
           <div id="onboarding-error" hidden>
             <p id="onboarding-error-text"></p>
             <p id="onboarding-error-detail" class="detail"></p>
           </div>
           <div class="buttons">
-            <button type="button" id="btn-start" class="primary" disabled>Começar</button>
+            <button type="button" id="btn-tutorial" disabled title="Passo a passo interativo">Fazer o tutorial <span class="sub">2 min</span></button>
+            <button type="button" id="btn-start" disabled title="Ir direto para o gato">Começar</button>
             <button type="button" id="btn-retry" hidden>Tentar de novo</button>
-            <button type="button" id="btn-onb-camera">Ver a câmera</button>
             <button type="button" id="btn-skip" class="link">Explorar sem a mão</button>
+          </div>
+        </section>
+
+        <!-- alvo do passo "Mova o dedo": onde levar a bolinha -->
+        <div id="coach-target" aria-hidden="true" hidden><span id="coach-target-label"></span></div>
+
+        <!-- tutorial guiado: um passo por vez, embaixo da tela -->
+        <section id="coach" class="glass" aria-live="polite" aria-labelledby="coach-title" hidden>
+          <div id="coach-illo"></div>
+          <div class="coach-body">
+            <div class="coach-top">
+              <span id="coach-count"></span>
+              <span id="coach-dots" aria-hidden="true"></span>
+              <button type="button" id="coach-exit" class="link">Sair do tutorial</button>
+            </div>
+            <h3 id="coach-title"></h3>
+            <p id="coach-text"></p>
+            <div id="coach-bar" role="progressbar" aria-label="Progresso do passo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="coach-fill"></div></div>
+            <p id="coach-status"></p>
+            <p id="coach-warn" hidden>Não estou vendo sua mão: mostre-a para a câmera.</p>
+            <div class="coach-actions">
+              <button type="button" id="coach-prev" class="link" hidden>‹ Voltar</button>
+              <button type="button" id="coach-skip" class="link">Pular este passo ›</button>
+              <button type="button" id="coach-done" class="primary" hidden>Concluir</button>
+            </div>
           </div>
         </section>
 
@@ -62,14 +104,15 @@
           <h2 id="help-title">Como usar</h2>
           <dl id="help-list">
             <div><dt>Mover o dedo</dt><dd>O dedo virtual (a bolinha laranja) segue a ponta do seu indicador. Mova a mão para os lados, para cima e para baixo para escolher onde tocar.</dd></div>
-            <div><dt>Apertar</dt><dd>Aproxime a mão da câmera para afundar o dedo no gato; afaste para soltar.</dd></div>
-            <div><dt>Recentrar</dt><dd>Se o dedo sair do lugar ou você mudar de posição, aperte <kbd>R</kbd> ou clique em <b>Recentrar mão</b>.</dd></div>
+            <div><dt>Encostar</dt><dd>Aperte <kbd>R</kbd> ou clique em <b>Recentrar mão</b> com a mão parada: essa posição passa a ser o dedo encostado na pele do gato. Faça de novo sempre que mudar de posição.</dd></div>
+            <div><dt>Apertar</dt><dd>A partir dessa posição, aproxime a mão da câmera para afundar o dedo; afaste para soltar.</dd></div>
             <div><dt>Girar a vista</dt><dd>Arraste com o mouse para girar; use a roda do mouse para aproximar ou afastar.</dd></div>
             <div><dt>Raio-X</dt><dd>No topo, troque de <b>Gato</b> para <b>Raio-X</b> para ver onde estão os órgãos.</dd></div>
             <div><dt>Configurações</dt><dd>Na engrenagem: bexiga vazia, média ou cheia, sensibilidade da mão e o consultório ao fundo.</dd></div>
           </dl>
           <div class="buttons">
             <button type="button" id="btn-help-close" class="primary">Continuar</button>
+            <button type="button" id="btn-help-tutorial">Fazer o tutorial</button>
             <span class="tips">Para rever, clique em <b>?</b> no canto superior direito.</span>
           </div>
         </section>

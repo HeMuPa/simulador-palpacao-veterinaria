@@ -1,7 +1,7 @@
 import '@babylonjs/loaders/glTF';
 import {
   ArcRotateCamera, Axis, Color3, Color4, DirectionalLight, DynamicTexture, Engine, FresnelParameters, ImportMeshAsync,
-  LinesMesh, Mesh, MeshBuilder, Ray, Scene, StandardMaterial, Texture, Vector3, type PBRMaterial,
+  LinesMesh, Matrix, Mesh, MeshBuilder, Ray, Scene, StandardMaterial, Texture, Vector3, type PBRMaterial,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
 import { applyBladderParams, applyKidneyParams, createAbdomen } from './physics/organs';
@@ -22,13 +22,20 @@ import {
 } from './app/calibration';
 import { Panel } from './ui/panel';
 import { Shell } from './ui/shell';
+import { Tutorial } from './ui/tutorial';
+import { TILT_WARN_DEG, measureHand } from './app/handFraming';
 
 /** Metros no plano da vista para um deslocamento de 1 quadro (ganho 1). */
 const HAND_XY_SCALE = 0.14;
 /** Metros ao longo da vista para ρ − 1 = 1 (mão ~2× maior no quadro, ganho 1). */
 const HAND_Z_SCALE = 0.28;
-/** Folga extra além do raio visual, para o centro do dedo ficar fora da pele (m). */
-const HAND_REST_GAP = 0.01;
+/**
+ * Folga além do raio visual no Recentrar (m). 0: a bolinha fica encostada na pele, e é
+ * isso que o Recentrar significa para quem usa ("aqui o dedo encosta no gato"). Como o
+ * raio de contato da física é menor que o visual, sobram uns milímetros antes de a pele
+ * começar a afundar, o que absorve o tremor da mão parada.
+ */
+const HAND_REST_GAP = 0;
 /** Se o raio da câmera não acertar o gato, recua este tanto a partir do alvo (m). */
 const HAND_REST_FALLBACK = 0.16;
 /** Escala da luva desenhada (1 = tamanho real dos worldLandmarks). */
@@ -256,8 +263,8 @@ async function main(): Promise<void> {
     handUp.normalize();
   };
 
-  /** Centro do dedo logo fora da pele, na direção da câmera. */
-  const restInFrontOfCat = () => {
+  /** Centro do dedo logo fora da pele, na direção da câmera (em `out`). */
+  const restInFrontOfCat = (out: Vector3 = handWorld) => {
     cameraBasis();
     const visR = Math.max(palpation.radius, 0.012);
     restRay.origin.copyFrom(camera.globalPosition);
@@ -265,11 +272,11 @@ async function main(): Promise<void> {
     restRay.length = Vector3.Distance(camera.globalPosition, camera.target) + 0.3;
     const hit = scene.pickWithRay(restRay, (m) => m === catMesh);
     if (hit?.hit && hit.pickedPoint) {
-      handWorld.copyFrom(hit.pickedPoint);
-      handWorld.addInPlace(handForward.scale(-(visR + HAND_REST_GAP)));
+      out.copyFrom(hit.pickedPoint);
+      out.addInPlace(handForward.scale(-(visR + HAND_REST_GAP)));
     } else {
-      handWorld.copyFrom(camera.target);
-      handWorld.addInPlace(handForward.scale(-HAND_REST_FALLBACK));
+      out.copyFrom(camera.target);
+      out.addInPlace(handForward.scale(-HAND_REST_FALLBACK));
     }
   };
 
@@ -281,6 +288,8 @@ async function main(): Promise<void> {
     }
     restInFrontOfCat();
     const d = fingertipDelta(tip, origin, gain);
+    // durante a medição do alcance (tutorial) aproximar a mão não afunda o dedo
+    d.z *= cal.probe.depthGain ?? 1;
     handWorld.addInPlace(handRight.scale(d.x * HAND_XY_SCALE));
     handWorld.addInPlace(handUp.scale(d.y * HAND_XY_SCALE));
     handWorld.addInPlace(handForward.scale(d.z * HAND_Z_SCALE));
@@ -318,9 +327,11 @@ async function main(): Promise<void> {
       if (!tracker.recenter()) return false;
       mapHand(cal.probe.gain ?? 1);
       palpation.setHandTarget(handWorld, handForward, true);
+      tutorial.notify('recentrar');
       return true;
     },
     onRetryCamera: () => { void tracker.start(); },
+    onStartTutorial: () => tutorial.start(),
   });
   panel = new Panel(document.getElementById('panel')!, ORGAN_GROUPS, cal, {
     onViewMode: applyViewMode,
@@ -357,6 +368,28 @@ async function main(): Promise<void> {
     onResetOrgans: () => { body.reset(); organs.forEach((o) => o.invalidate()); cat.sync(); },
   }, aabb);
 
+  // tutorial guiado
+  const targetWorld = new Vector3();
+  const tutorial = new Tutorial({
+    screenOf: (dx, dy) => {
+      restInFrontOfCat(targetWorld);
+      const g = cal.probe.gain ?? 1;
+      targetWorld.addInPlace(handRight.scale(dx * HAND_XY_SCALE * g));
+      targetWorld.addInPlace(handUp.scale(dy * HAND_XY_SCALE * g));
+      const w = engine.getRenderWidth(), h = engine.getRenderHeight();
+      const p = Vector3.Project(targetWorld, Matrix.IdentityReadOnly, scene.getTransformMatrix(), camera.viewport.toGlobal(w, h));
+      if (p.z < 0 || p.z > 1) return null;
+      const k = canvas.clientWidth / w;
+      return { x: p.x * k, y: p.y * k };
+    },
+  });
+
+  /** Leituras seguidas com a palma inclinada demais (aviso no indicador da mão). */
+  let tiltStreak = 0;
+  /** Força no rim mais apertado (N), suavizada: o passo "Encontre um rim" do tutorial. */
+  const KIDNEY_SMOOTH = 0.06;
+  let kidneyForce = 0;
+
   void tracker.start();
 
   const totalNodes = body.n;
@@ -387,11 +420,36 @@ async function main(): Promise<void> {
       if (stepped) cat.sync();
       palpation.afterPhysics(dt);
 
+      if (shell.setupVisible) shell.drawSetup(video, tracker.landmarks, tracker.shape);
+      if (tutorial.active) {
+        const k = Math.max(body.organForce[REGION.kidney_left], body.organForce[REGION.kidney_right]);
+        kidneyForce += (k - kidneyForce) * (1 - Math.exp(-dt / KIDNEY_SMOOTH));
+        const tip = tracker.fingertip, origin = tracker.origin;
+        tutorial.update({
+          handVisible: !!tip,
+          dx: tip && origin ? origin.x - tip.x : 0,
+          dy: tip && origin ? origin.y - tip.y : 0,
+          contacting: palpation.contacting,
+          cameraAlpha: camera.alpha,
+          cameraBeta: camera.beta,
+          cameraRadius: camera.radius,
+          view: shell.view,
+          kidneyForceN: kidneyForce,
+        }, dt);
+      }
+
       const now = performance.now();
       if (now - lastStats > 250) {
         lastStats = now;
         panel.stats.textContent = `Física: ${body.activeCount}/${totalNodes} nós, ${totalSprings} molas · ${substeps} subpassos/quadro · ${engine.getFps().toFixed(0)} fps`;
-        shell.setHand(tracker.phase, tracker.describe(), tracker.errorDetail);
+        // palma muito inclinada encolhe na imagem e o simulador leria como "afastou": avisa
+        // (só depois de duas leituras seguidas, para um tremor não piscar o aviso)
+        const tilt = tracker.phase === 'mao'
+          ? measureHand(tracker.landmarks, video.videoWidth / video.videoHeight, tracker.shape)?.tiltDeg ?? null
+          : null;
+        tiltStreak = tilt !== null && tilt > TILT_WARN_DEG ? tiltStreak + 1 : 0;
+        const tilted = tiltStreak >= 2;
+        shell.setHand(tracker.phase, tilted ? 'Deixe a mão de frente para a câmera' : tracker.describe(), tracker.errorDetail, tilted);
       }
       scene.render();
     } catch (err) {
@@ -401,7 +459,7 @@ async function main(): Promise<void> {
 
   window.addEventListener('resize', () => engine.resize());
   // só em desenvolvimento: acesso pelo console / testes automatizados
-  if (import.meta.env.DEV) Object.assign(window, { __app: { scene, shell, panel, xrayMat } });
+  if (import.meta.env.DEV) Object.assign(window, { __app: { scene, shell, panel, xrayMat, tutorial } });
   document.getElementById('loading')!.classList.add('hidden');
   import.meta.hot?.dispose(() => engine.dispose());
 }

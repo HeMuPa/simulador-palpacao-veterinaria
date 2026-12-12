@@ -28,13 +28,13 @@ Para entender o código (módulos, fluxo de dados e decisões de arquitetura), v
 ## Como usar
 
 1. Permita o uso da câmera e mostre a mão aberta, com a palma de frente para ela.
-2. Clique em **Começar** (depois, **Recentrar mão** ou a tecla **R**): o dedo virtual aparece logo à frente do gato, e um cartão explica como usar (reveja pelo **?** no canto superior direito).
+2. Encaixe a mão na área marcada da câmera e clique em **Fazer o tutorial** (2 min, ensina passo a passo) ou em **Começar**. A posição da mão nesse momento vira o dedo encostado na pele do gato; **Recentrar mão** ou a tecla **R** marcam uma nova posição. As instruções ficam no **?** do canto superior direito.
 3. Aproxime a mão da tela para apertar e afaste para soltar.
 
 - **Girar a câmera:** arraste na cena. **Zoom:** roda do mouse.
 - **Barra do topo:** **Gato / Raio-X** mudam o que se vê; o ícone de câmera mostra a webcam; a engrenagem abre as configurações (cenário da bexiga, sensibilidade da mão, exibição e, recolhida em **Avançado**, a calibração do modelo).
 
-O que cada configuração faz, em linguagem de quem usa (com os valores padrão e a referência de calibração), está em **[docs/CONFIGURACOES.md](docs/CONFIGURACOES.md)**.
+Um passo a passo de uma página (como rodar e como usar) está em **[docs/TUTORIAL.md](docs/TUTORIAL.md)**. O que cada configuração faz, em linguagem de quem usa (com os valores padrão e a referência de calibração), está em **[docs/CONFIGURACOES.md](docs/CONFIGURACOES.md)**.
 
 ## Estrutura
 
