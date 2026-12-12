@@ -10,55 +10,86 @@
   <body>
     <main id="app">
       <div id="viewport">
-        <div id="view-tabs" class="tabs">
-          <button type="button" id="tab-sim" class="active">Simulação</button>
-          <button type="button" id="tab-cam">Câmera</button>
-        </div>
         <canvas id="render" touch-action="none"></canvas>
-        <div id="hand-debug">
+
+        <!-- barra do topo: o que ver + câmera + configurações -->
+        <header id="topbar">
+          <div id="brand">Palpação felina</div>
+          <div id="view-presets" class="segmented glass" role="group" aria-label="O que ver"></div>
+          <div id="top-actions">
+            <button type="button" id="btn-help" class="icon-btn glass" title="Como usar" aria-label="Como usar" aria-expanded="false" aria-controls="help">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.3a2.7 2.7 0 0 1 5.2 1c0 1.8-2.6 2.2-2.6 4"/><path d="M12 17.4v.1" stroke-linecap="round" stroke-width="2.4"/></svg>
+            </button>
+            <button type="button" id="btn-camera" class="icon-btn glass" title="Ver a câmera" aria-label="Ver a câmera" aria-pressed="false">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3l2-2h6l2 2h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>
+            </button>
+            <button type="button" id="btn-settings" class="icon-btn glass" title="Configurações" aria-label="Configurações" aria-expanded="false" aria-controls="panel">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5a7.7 7.7 0 0 0 0-3l2-1.6-2-3.4-2.4 1a7.6 7.6 0 0 0-2.6-1.5L14 2.5h-4l-.4 2.5A7.6 7.6 0 0 0 7 6.5l-2.4-1-2 3.4 2 1.6a7.7 7.7 0 0 0 0 3l-2 1.6 2 3.4 2.4-1a7.6 7.6 0 0 0 2.6 1.5l.4 2.5h4l.4-2.5a7.6 7.6 0 0 0 2.6-1.5l2.4 1 2-3.4z"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <!-- situação da mão + recentrar -->
+        <div id="hand-bar">
+          <button type="button" id="hand-chip" class="chip glass" data-state="carregando" title="Ver a câmera">
+            <span class="dot"></span><span id="hand-chip-text">Ligando a câmera…</span>
+          </button>
+          <button type="button" id="btn-recenter" class="primary" title="Coloca seu dedo de volta em frente ao gato (tecla R)">Recentrar mão <kbd>R</kbd></button>
+        </div>
+
+        <!-- primeiros passos: some depois do primeiro Recentrar -->
+        <section id="onboarding" class="glass" aria-labelledby="onboarding-title">
+          <h2 id="onboarding-title">Vamos começar</h2>
+          <ol id="onboarding-steps">
+            <li data-step="camera"><span>Permita o uso da câmera</span></li>
+            <li data-step="hand"><span>Mostre a mão aberta, com a palma de frente para a câmera</span></li>
+            <li data-step="start"><span>Clique em <b>Começar</b>: seu dedo aparece em frente ao gato</span></li>
+          </ol>
+          <div id="onboarding-error" hidden>
+            <p id="onboarding-error-text"></p>
+            <p id="onboarding-error-detail" class="detail"></p>
+          </div>
+          <div class="buttons">
+            <button type="button" id="btn-start" class="primary" disabled>Começar</button>
+            <button type="button" id="btn-retry" hidden>Tentar de novo</button>
+            <button type="button" id="btn-onb-camera">Ver a câmera</button>
+            <button type="button" id="btn-skip" class="link">Explorar sem a mão</button>
+          </div>
+        </section>
+
+        <!-- como usar: aparece depois de Começar e pelo botão ? da barra do topo -->
+        <section id="help" class="glass" aria-labelledby="help-title" hidden>
+          <h2 id="help-title">Como usar</h2>
+          <dl id="help-list">
+            <div><dt>Mover o dedo</dt><dd>O dedo virtual (a bolinha laranja) segue a ponta do seu indicador. Mova a mão para os lados, para cima e para baixo para escolher onde tocar.</dd></div>
+            <div><dt>Apertar</dt><dd>Aproxime a mão da câmera para afundar o dedo no gato; afaste para soltar.</dd></div>
+            <div><dt>Recentrar</dt><dd>Se o dedo sair do lugar ou você mudar de posição, aperte <kbd>R</kbd> ou clique em <b>Recentrar mão</b>.</dd></div>
+            <div><dt>Girar a vista</dt><dd>Arraste com o mouse para girar; use a roda do mouse para aproximar ou afastar.</dd></div>
+            <div><dt>Raio-X</dt><dd>No topo, troque de <b>Gato</b> para <b>Raio-X</b> para ver onde estão os órgãos.</dd></div>
+            <div><dt>Configurações</dt><dd>Na engrenagem: bexiga vazia, média ou cheia, sensibilidade da mão e o consultório ao fundo.</dd></div>
+          </dl>
+          <div class="buttons">
+            <button type="button" id="btn-help-close" class="primary">Continuar</button>
+            <span class="tips">Para rever, clique em <b>?</b> no canto superior direito.</span>
+          </div>
+        </section>
+
+        <!-- câmera: janela pequena, só quando pedida -->
+        <div id="camera-pip" class="glass" hidden>
+          <div class="pip-head">
+            <span>Câmera</span>
+            <button type="button" id="pip-close" class="icon-btn small" aria-label="Fechar a câmera">×</button>
+          </div>
           <div id="hand-debug-stage">
             <video id="hand-video" playsinline autoplay muted></video>
             <canvas id="hand-overlay"></canvas>
           </div>
         </div>
+
         <div id="loading">Carregando modelo…</div>
-        <div id="hud">
-          <div id="hud-organ">Ligando câmera…</div>
-          <div id="hud-force"><span id="hud-force-value">0,00</span> N</div>
-          <div id="hud-bar"><div id="hud-bar-fill"></div></div>
-          <div id="hud-depth">Profundidade: 0,0 mm</div>
-          <div id="hud-organs">
-            <div id="hud-organs-title">Força nos órgãos</div>
-            <div id="hud-organs-max"><span id="hud-organs-max-value">0,00</span> N máx.</div>
-            <div class="hud-gauge" data-region="kidney_right">
-              <div class="hud-gauge-label">Rim direito</div>
-              <div class="hud-gauge-row">
-                <div class="hud-gauge-bar"><div class="hud-gauge-fill"></div></div>
-                <span class="hud-gauge-value">0,00 N</span>
-              </div>
-            </div>
-            <div class="hud-gauge" data-region="kidney_left">
-              <div class="hud-gauge-label">Rim esquerdo</div>
-              <div class="hud-gauge-row">
-                <div class="hud-gauge-bar"><div class="hud-gauge-fill"></div></div>
-                <span class="hud-gauge-value">0,00 N</span>
-              </div>
-            </div>
-            <div class="hud-gauge" data-region="bladder">
-              <div class="hud-gauge-label">Bexiga</div>
-              <div class="hud-gauge-row">
-                <div class="hud-gauge-bar"><div class="hud-gauge-fill"></div></div>
-                <span class="hud-gauge-value">0,00 N</span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div id="help">
-          <b>Palpar:</b> o dedo virtual segue a ponta do indicador. Aproxime a mão da câmera para afundar. Use <b>Recentrar</b> no painel para alinhar a origem.
-          <b>Girar:</b> arraste na cena. <b>Zoom:</b> roda do mouse.
-        </div>
       </div>
-      <aside id="panel"></aside>
+      <!-- configurações: gaveta sobre a cena, fechada por padrão -->
+      <aside id="panel" aria-label="Configurações" hidden></aside>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

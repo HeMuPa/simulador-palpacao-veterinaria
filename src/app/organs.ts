@@ -19,10 +19,10 @@ export const ORGAN_GROUPS: OrganGroup[] = [
   { id: 'bladder', label: 'Bexiga', meshes: ['bladder'], color: Color3.FromHexString('#d9bf5f'), mode: 'opaco', alpha: 0.45 },
   // a pele anatômica fica invisível por baixo da pelagem; o dedo aperta o gato visível
   { id: 'skin', label: 'Pele', meshes: ['skin'], color: Color3.FromHexString('#d8b49c'), mode: 'oculto', alpha: 0.1 },
-  { id: 'liver', label: 'Fígado', meshes: ['liver'], color: Color3.FromHexString('#6b2424'), mode: 'translucido', alpha: 0.25 },
-  { id: 'stomach', label: 'Estômago', meshes: ['stomach'], color: Color3.FromHexString('#c98d7c'), mode: 'translucido', alpha: 0.25 },
-  { id: 'intestines', label: 'Intestinos', meshes: ['intestines'], color: Color3.FromHexString('#c7a17c'), mode: 'translucido', alpha: 0.22 },
-  { id: 'pancreas', label: 'Pâncreas', meshes: ['pancreas'], color: Color3.FromHexString('#dba897'), mode: 'oculto', alpha: 0.3 },
+  { id: 'liver', label: 'Fígado', meshes: ['liver'], color: Color3.FromHexString('#6b2424'), mode: 'opaco', alpha: 0.25 },
+  { id: 'stomach', label: 'Estômago', meshes: ['stomach'], color: Color3.FromHexString('#c98d7c'), mode: 'opaco', alpha: 0.25 },
+  { id: 'intestines', label: 'Intestinos', meshes: ['intestines'], color: Color3.FromHexString('#c7a17c'), mode: 'opaco', alpha: 0.22 },
+  { id: 'pancreas', label: 'Pâncreas', meshes: ['pancreas'], color: Color3.FromHexString('#dba897'), mode: 'opaco', alpha: 0.3 },
 ];
 
 export const DEFORMABLE_LABELS: Record<string, string> = {

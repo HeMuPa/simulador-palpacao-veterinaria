@@ -1,6 +1,6 @@
 import '@babylonjs/loaders/glTF';
 import {
-  ArcRotateCamera, Axis, Color3, Color4, DirectionalLight, DynamicTexture, Engine, ImportMeshAsync,
+  ArcRotateCamera, Axis, Color3, Color4, DirectionalLight, DynamicTexture, Engine, FresnelParameters, ImportMeshAsync,
   LinesMesh, Mesh, MeshBuilder, Ray, Scene, StandardMaterial, Texture, Vector3, type PBRMaterial,
 } from '@babylonjs/core';
 import { REGION, type GridData } from './physics/gridTopology';
@@ -21,9 +21,7 @@ import {
   type Calibration, type UpdateBox,
 } from './app/calibration';
 import { Panel } from './ui/panel';
-import { drawForceGraph } from './ui/forceGraph';
-
-const fmt = (v: number, d: number) => v.toLocaleString('pt-BR', { minimumFractionDigits: d, maximumFractionDigits: d });
+import { Shell } from './ui/shell';
 
 /** Metros no plano da vista para um deslocamento de 1 quadro (ganho 1). */
 const HAND_XY_SCALE = 0.14;
@@ -74,16 +72,21 @@ async function main(): Promise<void> {
   const scene = new Scene(engine);
   // O GLB e a física usam o mesmo referencial destro (+X caudal, +Y dorsal, +Z esquerda do gato)
   scene.useRightHandedSystem = true;
-  scene.clearColor = Color4.FromHexString('#cfe0dcff');
+  const CLINIC_BACKGROUND = Color4.FromHexString('#cfe0dcff');
+  const PLAIN_BACKGROUND = new Color4(0.05, 0.06, 0.08, 1);
+  scene.clearColor = CLINIC_BACKGROUND.clone();
   scene.skipPointerMovePicking = true;
   scene.useOrderIndependentTransparency = true;
 
-  // vista de três quartos, de cima; não desce abaixo do tampo da mesa do consultório
+  // vista de três quartos, de cima. Com o consultório, não desce abaixo do tampo da mesa;
+  // sem ele, gira livre até olhar o gato por baixo.
+  const CLINIC_BETA_LIMIT = 1.72;
+  const FREE_BETA_LIMIT = Math.PI - 0.01;
   const camera = new ArcRotateCamera('camera', Math.PI / 2 + 0.45, 1.18, 0.9, Vector3.Zero(), scene);
   camera.minZ = 0.005;
   camera.lowerRadiusLimit = 0.06;
   camera.upperRadiusLimit = 2.2;
-  camera.upperBetaLimit = 1.72;
+  camera.upperBetaLimit = CLINIC_BETA_LIMIT;
   camera.wheelDeltaPercentage = 0.02;
   camera.panningSensibility = 4000;
   camera.attachControl(canvas, true);
@@ -105,7 +108,7 @@ async function main(): Promise<void> {
   const furAlbedo = furSrc.albedoTexture as Texture | null;
   const furBump = furSrc.bumpTexture;
   const checker = checkerTexture(scene);
-  // Xadrez por padrão; a pelagem volta pelo menu Visualização.
+  // Pelagem por padrão; o xadrez (para ver o esticamento da malha) é opção de depuração.
   const furMat = new StandardMaterial('pelagem', scene);
   furMat.diffuseColor = Color3.White();
   const applyFur = (on: boolean) => {
@@ -115,7 +118,7 @@ async function main(): Promise<void> {
     furMat.specularColor = new Color3(spec, spec, spec);
     furMat.specularPower = on ? 24 : 32;
   };
-  applyFur(false);
+  applyFur(true);
   const eyeMat = toStandard(catEyes.material as PBRMaterial, 'olhos', scene, 0.9);
   eyeMat.specularPower = 96;
   catMesh.material = furMat;
@@ -141,8 +144,30 @@ async function main(): Promise<void> {
     meshes.forEach((m) => { m.material = mat; m.isPickable = false; });
     meshesOf.set(g.id, meshes);
   }
+  // Raio-X: o gato vira um vidro azulado (transparência uniforme baixa) com o contorno
+  // realçado (fresnel no emissivo), sem textura: os rins e a bexiga aparecem com as cores
+  // reais por dentro. Opacidade por ângulo (opacityFresnel) e mistura aditiva foram
+  // testadas e não servem: com a transparência correta (OIT) o gato fica opaco ou preto,
+  // e o aditivo some contra o fundo claro do consultório.
+  const xrayMat = new StandardMaterial('raio_x', scene);
+  xrayMat.diffuseColor = new Color3(0.35, 0.55, 0.8);
+  xrayMat.specularColor = Color3.Black();
+  xrayMat.emissiveColor = Color3.Black();
+  xrayMat.alpha = 0.2;
+  const rim = new FresnelParameters();
+  rim.bias = 0; rim.power = 2.6; rim.leftColor = new Color3(0.6, 0.82, 1); rim.rightColor = Color3.Black();
+  xrayMat.emissiveFresnelParameters = rim;
+  xrayMat.disableDepthWrite = true;
+  xrayMat.backFaceCulling = true;
+
   const applyViewMode = (groupId: string, mode: ViewMode) => {
     const g = ORGAN_GROUPS.find((x) => x.id === groupId)!;
+    if (groupId === 'cat') {
+      catMesh.setEnabled(mode !== 'oculto');
+      catEyes.setEnabled(mode === 'opaco');
+      catMesh.material = mode === 'translucido' ? xrayMat : furMat;
+      return;
+    }
     for (const mat of materials.get(groupId)!) mat.alpha = mode === 'translucido' ? g.alpha : 1;
     for (const m of meshesOf.get(groupId)!) {
       if (groupId === 'skin') m.visibility = mode === 'oculto' ? 0 : 1;
@@ -285,33 +310,34 @@ async function main(): Promise<void> {
   restInFrontOfCat();
   palpation.setHandTarget(handWorld, handForward, false);
 
-  const viewport = document.getElementById('viewport')!;
-  const tabSim = document.getElementById('tab-sim')!;
-  const tabCam = document.getElementById('tab-cam')!;
-  let cameraView = false;
-  tabSim.addEventListener('click', () => {
-    cameraView = false;
-    viewport.classList.remove('camera-view');
-    tabSim.classList.add('active');
-    tabCam.classList.remove('active');
-    engine.resize();
-  });
-  tabCam.addEventListener('click', () => {
-    cameraView = true;
-    viewport.classList.add('camera-view');
-    tabCam.classList.add('active');
-    tabSim.classList.remove('active');
-  });
-
   let panel!: Panel;
+  // moldura em volta da cena: o que ver, situação da mão, primeiros passos, retorno, câmera
+  const shell = new Shell({
+    onViewPreset: (id) => panel.applyViewPreset(id),
+    onRecenter: () => {
+      if (!tracker.recenter()) return false;
+      mapHand(cal.probe.gain ?? 1);
+      palpation.setHandTarget(handWorld, handForward, true);
+      return true;
+    },
+    onRetryCamera: () => { void tracker.start(); },
+  });
   panel = new Panel(document.getElementById('panel')!, ORGAN_GROUPS, cal, {
     onViewMode: applyViewMode,
+    onViewPresetChanged: (id) => shell.setViewPreset(id),
+    onClose: () => shell.setSettingsOpen(false),
     onToggle: (name, value) => {
       if (name === 'oit') scene.useOrderIndependentTransparency = value;
       if (name === 'strain') organs.forEach((o) => { o.showStrain = value; o.invalidate(); });
       if (name === 'nodes') organs.forEach((o) => { o.showNodes = value; });
       if (name === 'clipPlanes') setClipGizmoEnabled(clipGizmo, value);
-      if (name === 'fur') applyFur(value);
+      if (name === 'checker') applyFur(!value);
+      if (name === 'clinic') {
+        clinic.setVisible(value);
+        scene.clearColor = (value ? CLINIC_BACKGROUND : PLAIN_BACKGROUND).clone();
+        camera.upperBetaLimit = value ? CLINIC_BETA_LIMIT : FREE_BETA_LIMIT;
+        if (camera.beta > camera.upperBetaLimit) camera.beta = camera.upperBetaLimit; // volta para cima da mesa
+      }
     },
     onCalibration: (next, changed) => {
       cal = next;
@@ -329,42 +355,13 @@ async function main(): Promise<void> {
       saveCalibration(cal);
     },
     onResetOrgans: () => { body.reset(); organs.forEach((o) => o.invalidate()); cat.sync(); },
-    onRecenter: () => {
-      if (!tracker.recenter()) {
-        panel.setHandStatus('Mostre a mão para recentrar');
-        return;
-      }
-      mapHand(cal.probe.gain ?? 1);
-      palpation.setHandTarget(handWorld, handForward, true);
-      panel.setHandStatus('Origem alinhada');
-    },
   }, aabb);
 
-  void tracker.start().then(() => panel.setHandStatus(tracker.describe()));
+  void tracker.start();
 
-  // HUD
-  const hudOrgan = document.getElementById('hud-organ')!;
-  const hudForce = document.getElementById('hud-force-value')!;
-  const hudBar = document.getElementById('hud-bar-fill')!;
-  const hudDepth = document.getElementById('hud-depth')!;
-  const hudOrganMax = document.getElementById('hud-organs-max-value')!;
-  const GAUGE_FULL_N = 4;
-  const ORGAN_GAUGE_FULL_N = 1;
-  const ORGAN_GAUGE_SMOOTH = 0.06;
-  const organGauges = (['kidney_right', 'kidney_left', 'bladder'] as const).map((id) => {
-    const el = document.querySelector(`.hud-gauge[data-region="${id}"]`)!;
-    return {
-      region: REGION[id],
-      el,
-      fill: el.querySelector('.hud-gauge-fill') as HTMLElement,
-      value: el.querySelector('.hud-gauge-value') as HTMLElement,
-      smooth: 0,
-    };
-  });
   const totalNodes = body.n;
   const totalSprings = body.topo.springA.length;
   let lastStats = 0;
-  let lastHandStatus = '';
 
   engine.runRenderLoop(() => {
     try {
@@ -381,7 +378,7 @@ async function main(): Promise<void> {
         restInFrontOfCat();
         palpation.setHandTarget(handWorld, handForward, false);
       }
-      if (cameraView) handDebug.draw(tracker.landmarks);
+      if (shell.cameraVisible) handDebug.draw(tracker.landmarks);
 
       palpation.update(dt);
       const substeps = body.advance(dt);
@@ -390,39 +387,11 @@ async function main(): Promise<void> {
       if (stepped) cat.sync();
       palpation.afterPhysics(dt);
 
-      hudOrgan.textContent = palpation.contacting
-        ? 'Palpando'
-        : palpation.tracking
-          ? 'Mão detectada'
-          : tracker.describe();
-      hudOrgan.classList.toggle('active', palpation.contacting || palpation.tracking);
-      hudForce.textContent = fmt(palpation.force, 2);
-      hudBar.style.width = `${Math.min(100, (palpation.force / GAUGE_FULL_N) * 100)}%`;
-      hudDepth.textContent = `Profundidade: ${fmt(palpation.depth * 1000, 1)} mm`;
-      const organAlpha = 1 - Math.exp(-dt / ORGAN_GAUGE_SMOOTH);
-      let peak = 0, peakIdx = -1;
-      organGauges.forEach((g, i) => {
-        g.smooth += (body.organForce[g.region] - g.smooth) * organAlpha;
-        if (g.smooth > peak) { peak = g.smooth; peakIdx = i; }
-      });
-      hudOrganMax.textContent = fmt(peak, 2);
-      organGauges.forEach((g, i) => {
-        const shown = g.smooth < 5e-4 ? 0 : g.smooth;
-        g.value.textContent = `${fmt(shown, 2)} N`;
-        g.fill.style.width = `${Math.min(100, (shown / ORGAN_GAUGE_FULL_N) * 100)}%`;
-        g.el.classList.toggle('peak', i === peakIdx && peak > 0.02);
-      });
-      drawForceGraph(panel.graph, palpation.current, palpation.previous, cal.probe.maxDepthMm);
-
       const now = performance.now();
-      if (now - lastStats > 500) {
+      if (now - lastStats > 250) {
         lastStats = now;
         panel.stats.textContent = `Física: ${body.activeCount}/${totalNodes} nós, ${totalSprings} molas · ${substeps} subpassos/quadro · ${engine.getFps().toFixed(0)} fps`;
-        const handMsg = tracker.describe();
-        if (handMsg !== lastHandStatus) {
-          lastHandStatus = handMsg;
-          panel.setHandStatus(handMsg);
-        }
+        shell.setHand(tracker.phase, tracker.describe(), tracker.errorDetail);
       }
       scene.render();
     } catch (err) {
@@ -431,6 +400,8 @@ async function main(): Promise<void> {
   });
 
   window.addEventListener('resize', () => engine.resize());
+  // só em desenvolvimento: acesso pelo console / testes automatizados
+  if (import.meta.env.DEV) Object.assign(window, { __app: { scene, shell, panel, xrayMat } });
   document.getElementById('loading')!.classList.add('hidden');
   import.meta.hot?.dispose(() => engine.dispose());
 }

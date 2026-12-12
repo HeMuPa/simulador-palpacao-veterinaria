@@ -19,10 +19,24 @@ export const MIN_PALM_SPAN_PX = 2;
 /** |cos(yRot)| abaixo disto: palma de perfil (~70°–110°); 5–17 colapsa e L/R é ambíguo. */
 export const PROFILE_COS_EPS = 0.35;
 
-const WASM_PATH = `${import.meta.env.BASE_URL}mediapipe/wasm`;
-const MODEL_PATH = `${import.meta.env.BASE_URL}mediapipe/hand_landmarker.task`;
+/**
+ * Arquivos do MediaPipe: primeiro os do próprio app (o WASM vem de node_modules pelo
+ * plugin em vite.config.ts; o modelo está em public/assets/mediapipe), depois a CDN.
+ * Assim a câmera não depende da rede a cada abertura (a falha "HandLandmarker
+ * indisponível" era o download do modelo de 7,8 MB caindo).
+ */
+const BASE = import.meta.env.BASE_URL;
+const SOURCES = [
+  { wasm: `${BASE}mediapipe/wasm`, model: `${BASE}assets/mediapipe/hand_landmarker.task` },
+  {
+    wasm: 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm',
+    model: 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task',
+  },
+];
 
 export type HandStatus = 'idle' | 'requesting' | 'denied' | 'error' | 'running';
+/** Situação resumida para a interface. */
+export type HandPhase = 'carregando' | 'bloqueada' | 'erro' | 'sem-mao' | 'mao';
 export type HandSide = 'right' | 'left';
 
 export interface Fingertip {
@@ -102,7 +116,21 @@ export class HandTracker {
       this.yawDCutoff = yawDCutoff;
   }
 
+  get phase(): HandPhase {
+    switch (this.status) {
+      case 'idle':
+      case 'requesting': return 'carregando';
+      case 'denied': return 'bloqueada';
+      case 'error': return 'erro';
+      case 'running': return this.fingertip ? 'mao' : 'sem-mao';
+    }
+  }
+
   async start(): Promise<void> {
+    if (this.status === 'requesting' || this.status === 'running') return;
+    this.stopStream();
+    this.landmarker?.close();
+    this.landmarker = null;
     this.status = 'requesting';
     this.errorDetail = '';
     try {
@@ -120,17 +148,24 @@ export class HandTracker {
     this.video.muted = true;
     await this.video.play();
 
-    try {
-      const vision = await FilesetResolver.forVisionTasks(WASM_PATH);
-      this.landmarker = await this.createLandmarker(vision, 'GPU')
-        ?? await this.createLandmarker(vision, 'CPU');
-      if (!this.landmarker) throw new Error('HandLandmarker indisponível');
-      this.status = 'running';
-    } catch (err) {
-      this.status = 'error';
-      this.errorDetail = err instanceof Error ? err.message : String(err);
-      this.stopStream();
+    const errors: string[] = [];
+    for (const src of SOURCES) {
+      try {
+        const vision = await FilesetResolver.forVisionTasks(src.wasm);
+        this.landmarker = await this.createLandmarker(vision, src.model, 'GPU', errors)
+          ?? await this.createLandmarker(vision, src.model, 'CPU', errors);
+      } catch (err) {
+        errors.push(err instanceof Error ? err.message : String(err));
+      }
+      if (this.landmarker) break;
     }
+    if (this.landmarker) {
+      this.status = 'running';
+      return;
+    }
+    this.status = 'error';
+    this.errorDetail = errors.at(-1) ?? 'modelo de mão indisponível';
+    this.stopStream();
   }
 
   detect(): void {
@@ -237,33 +272,31 @@ export class HandTracker {
     return true;
   }
 
+  /** Frase curta para o usuário (o detalhe técnico fica em errorDetail). */
   describe(): string {
-    switch (this.status) {
-      case 'requesting':
-      case 'idle':
-        return 'Ligando câmera…';
-      case 'denied':
-        return 'Sem permissão da câmera. Permita o acesso e recarregue.';
-      case 'error':
-        return this.errorDetail
-          ? `Não foi possível ligar a câmera (${this.errorDetail}).`
-          : 'Não foi possível ligar a câmera.';
-      case 'running':
-        return this.fingertip ? 'Mão detectada' : 'Câmera pronta — mostre a mão';
+    switch (this.phase) {
+      case 'carregando': return 'Ligando a câmera…';
+      case 'bloqueada': return 'O navegador bloqueou a câmera';
+      case 'erro': return 'Não foi possível iniciar a câmera';
+      case 'sem-mao': return 'Mostre a mão para a câmera';
+      case 'mao': return 'Mão detectada';
     }
   }
 
   private async createLandmarker(
     vision: Awaited<ReturnType<typeof FilesetResolver.forVisionTasks>>,
+    model: string,
     delegate: 'GPU' | 'CPU',
+    errors: string[],
   ): Promise<HandLandmarker | null> {
     try {
       return await HandLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: MODEL_PATH, delegate },
+        baseOptions: { modelAssetPath: model, delegate },
         runningMode: 'VIDEO',
         numHands: 1,
       });
-    } catch {
+    } catch (err) {
+      errors.push(`${delegate}: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     }
   }
