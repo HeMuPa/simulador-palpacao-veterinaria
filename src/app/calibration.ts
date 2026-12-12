@@ -16,7 +16,8 @@ export interface UpdateBox {
 /**
  * Dedo virtual. `minCutoff` / `beta` / `dCutoff` são o filtro 1€ na ponta
  * MediaPipe (coordenadas normalizadas 0–1); `handMinCutoff` / `handBeta` /
- * `handDCutoff` suavizam a luva (forma 3D e yaw). `beta` daqui não é o da lei do tecido.
+ * `handDCutoff` suavizam a luva (forma 3D); `yawMinCutoff` / `yawBeta` /
+ * `yawDCutoff` suavizam o yaw em profundidade (5–17). `beta` daqui não é o da lei do tecido.
  */
 export interface ProbeParams {
   radiusMm: number;
@@ -30,6 +31,9 @@ export interface ProbeParams {
   handMinCutoff: number;
   handBeta: number;
   handDCutoff: number;
+  yawMinCutoff: number;
+  yawBeta: number;
+  yawDCutoff: number;
 }
 
 /** Tudo o que o painel de calibração controla. É o que vai no JSON exportado. */
@@ -57,6 +61,7 @@ export function defaultCalibration(): Calibration {
       radiusMm: 6, maxDepthMm: 10, activationRadiusMm: 40, activationHeightMm: 50, gain: 1,
       minCutoff: 1, beta: 8, dCutoff: 1,
       handMinCutoff: 0.35, handBeta: 2, handDCutoff: 1,
+      yawMinCutoff: 0.5, yawBeta: 1, yawDCutoff: 1,
     },
   };
 }

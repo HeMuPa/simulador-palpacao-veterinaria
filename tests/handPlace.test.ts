@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  chiralityScore, inPlaneYaw, palmFrame, pinTip, placeHandViewLocked, TIP, type P3,
+  chiralityScore, inPlaneYaw, outOfPlaneYaw, palmFrame, pinTip, placeHandViewLocked,
+  signedKnucklePx, TIP, type P3,
 } from '../src/app/handPlace';
 
 /** Mão sintética: palma em z = 0, dedos para −y, leve curvatura para −z. */
@@ -38,9 +39,14 @@ function rot(p: P3, axis: P3, ang: number): P3 {
   };
 }
 
-function place(shape: P3[], image: { x: number; y: number }[] | null = UP, side: 'right' | 'left' = 'right'): P3[] {
+function place(
+  shape: P3[],
+  image: { x: number; y: number }[] | null = UP,
+  side: 'right' | 'left' = 'right',
+  yRot = 0,
+): P3[] {
   const out: P3[] = [];
-  placeHandViewLocked(shape, image, TIP_AT, VIEW, SCALE, side, out);
+  placeHandViewLocked(shape, image, TIP_AT, VIEW, SCALE, side, out, yRot);
   return out;
 }
 
@@ -64,6 +70,69 @@ describe('inPlaneYaw', () => {
     right[0] = { x: 0.4, y: 0.5 };
     right[9] = { x: 0.7, y: 0.5 };
     expect(inPlaneYaw(right)).toBeCloseTo(-Math.PI / 2, 6);
+  });
+});
+
+const KN: { x: number; y: number }[] = Array.from({ length: 21 }, () => ({ x: 0.5, y: 0.5 }));
+KN[0] = { x: 0.5, y: 0.65 };
+KN[9] = { x: 0.5, y: 0.35 };
+KN[5] = { x: 0.6, y: 0.4 };
+KN[17] = { x: 0.4, y: 0.4 };
+
+describe('signedKnucklePx', () => {
+  it('dorso para a câmera, mão direita, dedos para cima → 5–17 positivo', () => {
+    expect(signedKnucklePx(KN, 1000, 1000)).toBeCloseTo(200, 6);
+  });
+
+  it('palma para a câmera (5 e 17 trocados) → negativo', () => {
+    const palm = KN.map((p) => ({ ...p }));
+    palm[5] = KN[17];
+    palm[17] = KN[5];
+    expect(signedKnucklePx(palm, 1000, 1000)).toBeCloseTo(-200, 6);
+  });
+});
+
+describe('outOfPlaneYaw', () => {
+  it('de frente, igual ao Recentrar → 0', () => {
+    expect(outOfPlaneYaw(80, 80, 1, 1, 1)).toBeCloseTo(0, 6);
+    expect(outOfPlaneYaw(-80, -80, 1, 1, 1)).toBeCloseTo(0, 6);
+  });
+
+  it('5–17 invertido, ρ ≈ 1 → palma para a câmera (±π)', () => {
+    expect(Math.abs(outOfPlaneYaw(-80, 80, 1, 1, 1))).toBeCloseTo(Math.PI, 6);
+    expect(Math.abs(outOfPlaneYaw(80, -80, 1, 1, 1))).toBeCloseTo(Math.PI, 6);
+  });
+
+  it('5–17 encurtado: 0–5 maior → −π/2; 0–17 maior → +π/2', () => {
+    expect(outOfPlaneYaw(0, 80, 1, 1.1, 0.9)).toBeCloseTo(-Math.PI / 2, 6);
+    expect(outOfPlaneYaw(0, 80, 1, 0.9, 1.1)).toBeCloseTo(Math.PI / 2, 6);
+  });
+
+  it('de perfil com 0–5 ≈ 0–17 reusa o sinal anterior', () => {
+    expect(outOfPlaneYaw(0, 80, 1, 1, 1, -1)).toBeCloseTo(-Math.PI / 2, 6);
+    expect(outOfPlaneYaw(0, 80, 1, 1, 1, 1)).toBeCloseTo(Math.PI / 2, 6);
+  });
+
+  it('palma de frente com ρ inflado e raios empatados → 0, não ±asin', () => {
+    expect(outOfPlaneYaw(80, 80, 1.03, 1.01, 1.01, 1)).toBeCloseTo(0, 6);
+    expect(outOfPlaneYaw(80, 80, 1.03, 1.01, 1.01, -1)).toBeCloseTo(0, 6);
+  });
+
+  it('palma para a câmera com ρ inflado → ±π, sem escolher um sin', () => {
+    expect(Math.abs(outOfPlaneYaw(-80, 80, 1.03, 1.01, 0.99))).toBeCloseTo(Math.PI, 6);
+  });
+
+  it('inclinação clara com 0–5 ≠ 0–17 não colapsa para 0', () => {
+    const yaw = outOfPlaneYaw(56, 80, 1, 1.12, 0.88);
+    expect(Math.abs(yaw)).toBeGreaterThan(0.5);
+    expect(Math.abs(yaw)).toBeLessThan(Math.PI / 2);
+  });
+
+  it('raios quase iguais fora de perfil reusam o sinal, sem inverter', () => {
+    const a = outOfPlaneYaw(40, 80, 1, 1.01, 1.00, 1);
+    const b = outOfPlaneYaw(40, 80, 1, 1.00, 1.01, 1);
+    expect(Math.sign(a)).toBe(Math.sign(b));
+    expect(a).toBeCloseTo(b, 6);
   });
 });
 
@@ -120,6 +189,38 @@ describe('placeHandViewLocked', () => {
     // os dedos ainda apontam para cima na tela; a palma (curvatura) para +F
     expect(dot(unit(sub(out[9], out[0])), VIEW.U)).toBeGreaterThan(0.9);
     expect(dot(sub(out[8], out[5]), VIEW.F)).toBeGreaterThan(0);
+  });
+
+  it('yRot = π: palma para −F; os dedos continuam em U', () => {
+    const out = place(HAND, UP, 'right', Math.PI);
+    expect(dot(outPalmZ(out), VIEW.F)).toBeLessThan(-0.99);
+    expect(dot(unit(sub(out[9], out[0])), VIEW.U)).toBeGreaterThan(0.99);
+  });
+
+  it('yRot = ±π/2: eixo dos nós ao longo de ±F', () => {
+    const plus = place(HAND, UP, 'right', Math.PI / 2);
+    expect(dot(unit(sub(plus[17], plus[5])), VIEW.F)).toBeGreaterThan(0.99);
+    expect(dot(unit(sub(plus[9], plus[0])), VIEW.U)).toBeGreaterThan(0.99);
+    const minus = place(HAND, UP, 'right', -Math.PI / 2);
+    expect(dot(unit(sub(minus[17], minus[5])), VIEW.F)).toBeLessThan(-0.99);
+    expect(dot(unit(sub(minus[9], minus[0])), VIEW.U)).toBeGreaterThan(0.99);
+  });
+
+  it('mão esquerda, yRot = ±π/2: o mesmo tilt em F (5–17 espelhado em R)', () => {
+    const leftShape = HAND.map((p) => ({ x: -p.x, y: p.y, z: p.z }));
+    const plus = place(leftShape, UP, 'left', Math.PI / 2);
+    expect(dot(unit(sub(plus[17], plus[5])), VIEW.F)).toBeGreaterThan(0.99);
+    expect(dot(unit(sub(plus[9], plus[0])), VIEW.U)).toBeGreaterThan(0.99);
+    const minus = place(leftShape, UP, 'left', -Math.PI / 2);
+    expect(dot(unit(sub(minus[17], minus[5])), VIEW.F)).toBeLessThan(-0.99);
+    expect(dot(unit(sub(minus[9], minus[0])), VIEW.U)).toBeGreaterThan(0.99);
+  });
+
+  it('mão esquerda, yRot = π: palma para −F, como na direita', () => {
+    const leftShape = HAND.map((p) => ({ x: -p.x, y: p.y, z: p.z }));
+    const out = place(leftShape, UP, 'left', Math.PI);
+    expect(dot(sub(out[8], out[5]), VIEW.F)).toBeLessThan(0);
+    expect(dot(unit(sub(out[9], out[0])), VIEW.U)).toBeGreaterThan(0.99);
   });
 
   it('a escala encolhe a mão em torno da ponta', () => {

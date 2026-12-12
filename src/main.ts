@@ -201,6 +201,7 @@ async function main(): Promise<void> {
     tracker.setFilterParams(
       cal.probe.minCutoff, cal.probe.beta, cal.probe.dCutoff,
       cal.probe.handMinCutoff, cal.probe.handBeta, cal.probe.handDCutoff,
+      cal.probe.yawMinCutoff, cal.probe.yawBeta, cal.probe.yawDCutoff,
     );
   };
   applyProbe();
@@ -271,6 +272,7 @@ async function main(): Promise<void> {
       HAND_SCALE,
       side,
       placed,
+      tracker.yRot,
     );
     const mesh = handMeshes[side];
     mesh.skin.retarget(placed, fitted);

@@ -72,11 +72,17 @@ const PROBE_SLIDERS: SliderSpec[] = [
   { key: 'dCutoff', label: 'Corte da velocidade (dedo)', min: 0.1, max: 10, log: true, format: hz,
     hint: 'Suavização da velocidade do filtro 1€ do dedo. Quase nunca precisa mudar (1 Hz).' },
   { key: 'handMinCutoff', label: 'Corte da luva (repouso)', min: 0.05, max: 10, log: true, format: hz,
-    hint: 'Filtro 1€ da luva (forma 3D e rotação). Mais baixo que o do dedo: a luva não treme quando a ponta está parada.' },
+    hint: 'Filtro 1€ da luva (forma 3D). Mais baixo que o do dedo: a luva não treme quando a ponta está parada.' },
   { key: 'handBeta', label: 'Resposta da luva', min: 0, max: 30, step: 0.1, format: (v) => num(v, 1),
     hint: 'Quanto o filtro da luva abre quando a mão anda. Mais baixo que o do dedo deixa a palma mais estável.' },
   { key: 'handDCutoff', label: 'Corte da velocidade (luva)', min: 0.1, max: 10, log: true, format: hz,
     hint: 'Suavização da velocidade do filtro 1€ da luva. Quase nunca precisa mudar (1 Hz).' },
+  { key: 'yawMinCutoff', label: 'Corte da rotação (repouso)', min: 0.05, max: 10, log: true, format: hz,
+    hint: 'Filtro 1€ do yaw em profundidade (5–17). Mais baixo: palma de perfil mais estável.' },
+  { key: 'yawBeta', label: 'Resposta da rotação', min: 0, max: 30, step: 0.1, format: (v) => num(v, 1),
+    hint: 'Quanto o filtro da rotação abre quando o yaw anda. Alto: acompanha o giro; baixo: o perfil também sai suave.' },
+  { key: 'yawDCutoff', label: 'Corte da velocidade (rotação)', min: 0.1, max: 10, log: true, format: hz,
+    hint: 'Suavização da velocidade do filtro 1€ da rotação. Quase nunca precisa mudar (1 Hz).' },
   { key: 'radiusMm', label: 'Raio do dedo', min: 3, max: 10, step: 0.5, format: (v) => `${num(v, 1)} mm` },
   { key: 'maxDepthMm', label: 'Profundidade máxima', min: 2, max: 15, step: 0.5, format: (v) => `${num(v, 1)} mm`,
     hint: 'Escala do eixo X do gráfico força × profundidade.' },
@@ -164,7 +170,7 @@ export class Panel {
     probeSection.append(
       this.handStatus,
       el('div', { class: 'hint' },
-        'A luva fica de costas para a câmera da clínica (palma para o gato); os dedos vêm do MediaPipe. '
+        'A palma gira em profundidade pelo vão 5–17 (Recentrar = de costas para a câmera da clínica); os dedos vêm do MediaPipe. '
         + 'A ponta do indicador segue o mapeamento 2D (tamanho da palma para a profundidade). Recentrar põe essa ponta à frente da pele.'),
       this.probeBody,
       el('div', { class: 'buttons' }, button('Recentrar', () => this.cb.onRecenter())),

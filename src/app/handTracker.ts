@@ -1,6 +1,6 @@
 import { FilesetResolver, HandLandmarker, type NormalizedLandmark } from '@mediapipe/tasks-vision';
-import type { P3 } from './handPlace';
-import { OneEuro3 } from './oneEuro';
+import { outOfPlaneYaw, signedKnucklePx, type P3 } from './handPlace';
+import { OneEuro3, OneEuroAngle } from './oneEuro';
 
 /** Ponta do indicador (MediaPipe Hands). */
 export const INDEX_TIP = 8;
@@ -16,10 +16,11 @@ export const PALM_EDGES = [
 
 /** Abaixo disto um comprimento de Recentrar não entra no máx. das razões. */
 export const MIN_PALM_SPAN_PX = 2;
+/** |cos(yRot)| abaixo disto: palma de perfil (~70°–110°); 5–17 colapsa e L/R é ambíguo. */
+export const PROFILE_COS_EPS = 0.35;
 
-const WASM_PATH = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.2.3/wasm';
-const MODEL_PATH =
-  'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+const WASM_PATH = `${import.meta.env.BASE_URL}mediapipe/wasm`;
+const MODEL_PATH = `${import.meta.env.BASE_URL}mediapipe/hand_landmarker.task`;
 
 export type HandStatus = 'idle' | 'requesting' | 'denied' | 'error' | 'running';
 export type HandSide = 'right' | 'left';
@@ -42,6 +43,8 @@ export class HandTracker {
   side: HandSide | null = null;
   fingertip: Fingertip | null = null;
   origin: Fingertip | null = null;
+  /** Yaw em profundidade (rad), 0 em Recentrar. */
+  yRot = 0;
   status: HandStatus = 'idle';
   errorDetail = '';
 
@@ -49,10 +52,14 @@ export class HandTracker {
   minCutoff = 1;
   beta = 8;
   dCutoff = 1;
-  /** Filtro 1€ da luva (forma 3D e yaw). Mais baixo = palma mais estável. */
+  /** Filtro 1€ da luva (forma 3D). Mais baixo = palma mais estável. */
   handMinCutoff = 0.35;
   handBeta = 2;
   handDCutoff = 1;
+  /** Filtro 1€ do yaw em profundidade (5–17). */
+  yawMinCutoff = 0.5;
+  yawBeta = 1;
+  yawDCutoff = 1;
 
   private landmarker: HandLandmarker | null = null;
   private lastVideoTime = -1;
@@ -60,17 +67,23 @@ export class HandTracker {
   private readonly imgFilters = Array.from({ length: 21 }, () => new OneEuro3());
   private readonly shapeFilters = Array.from({ length: 21 }, () => new OneEuro3());
   private readonly spanFilter = new OneEuro3();
+  private readonly yRotFilter = new OneEuroAngle();
   private readonly filteredImg: NormalizedLandmark[] = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0, visibility: 1 }));
   private readonly filteredShape: P3[] = Array.from({ length: 21 }, () => ({ x: 0, y: 0, z: 0 }));
   private readonly filteredTip: Fingertip = { x: 0, y: 0, z: 0 };
   private readonly filteredSpans = { x: 0, y: 0, z: 0 };
   private restSpans: [number, number, number] | null = null;
+  private restSigned517: number | null = null;
+  private yRotSign = 1;
+  /** Lado travado deste track; null = ainda não saiu do perfil. */
+  private settledSide: HandSide | null = null;
 
   constructor(readonly video: HTMLVideoElement) {}
 
   setFilterParams(
     minCutoff: number, beta: number, dCutoff: number,
     handMinCutoff?: number, handBeta?: number, handDCutoff?: number,
+    yawMinCutoff?: number, yawBeta?: number, yawDCutoff?: number,
   ): void {
     if (Number.isFinite(minCutoff) && minCutoff > 0) this.minCutoff = minCutoff;
     if (Number.isFinite(beta) && beta >= 0) this.beta = beta;
@@ -81,6 +94,12 @@ export class HandTracker {
       this.handBeta = handBeta;
     if (handDCutoff !== undefined && Number.isFinite(handDCutoff) && handDCutoff > 0)
       this.handDCutoff = handDCutoff;
+    if (yawMinCutoff !== undefined && Number.isFinite(yawMinCutoff) && yawMinCutoff > 0)
+      this.yawMinCutoff = yawMinCutoff;
+    if (yawBeta !== undefined && Number.isFinite(yawBeta) && yawBeta >= 0)
+      this.yawBeta = yawBeta;
+    if (yawDCutoff !== undefined && Number.isFinite(yawDCutoff) && yawDCutoff > 0)
+      this.yawDCutoff = yawDCutoff;
   }
 
   async start(): Promise<void> {
@@ -127,7 +146,7 @@ export class HandTracker {
         return;
       }
       const label = result.handedness?.[0]?.[0]?.categoryName ?? '';
-      this.side = label.toLowerCase().startsWith('left') ? 'left' : 'right';
+      const detected: HandSide = label.toLowerCase().startsWith('left') ? 'left' : 'right';
       const spans = palmSpansPx(hand, this.video.videoWidth, this.video.videoHeight);
       if (!hand[INDEX_TIP] || !spans) {
         this.dropHand();
@@ -174,6 +193,26 @@ export class HandTracker {
       this.filteredTip.y = tip.y;
       this.filteredTip.z = 1 - rho;
       this.fingertip = this.filteredTip;
+      const restS = this.restSigned517;
+      const rest = this.restSpans;
+      if (rest && restS !== null && rest[0] >= MIN_PALM_SPAN_PX && rest[1] >= MIN_PALM_SPAN_PX) {
+        const signed = signedKnucklePx(this.filteredImg, this.video.videoWidth, this.video.videoHeight);
+        const raw = outOfPlaneYaw(
+          signed, restS, rho,
+          this.filteredSpans.x / rest[0], this.filteredSpans.y / rest[1],
+          this.yRotSign,
+        );
+        const s = Math.sin(raw);
+        if (Math.abs(s) > 0.1) this.yRotSign = s > 0 ? 1 : -1;
+        this.yRot = this.yRotFilter.filter(
+          raw, t, this.yawMinCutoff, this.yawBeta, this.yawDCutoff,
+        );
+      } else {
+        this.yRot = 0;
+      }
+      const resolved = resolveHandSide(detected, this.settledSide, this.yRot);
+      this.side = resolved.side;
+      this.settledSide = resolved.settled;
     } catch {
       // quadro inválido (vídeo ainda sem pixels, timestamp repetido, etc.)
     }
@@ -186,7 +225,13 @@ export class HandTracker {
       this.filteredSpans.x, this.filteredSpans.y, this.filteredSpans.z,
     ];
     if (!spans.every((s) => s >= MIN_PALM_SPAN_PX)) return false;
+    const signed = signedKnucklePx(this.filteredImg, this.video.videoWidth, this.video.videoHeight);
+    if (Math.abs(signed) < MIN_PALM_SPAN_PX) return false;
     this.restSpans = spans;
+    this.restSigned517 = signed;
+    this.yRot = 0;
+    this.yRotSign = 1;
+    this.yRotFilter.reset();
     this.filteredTip.z = 0;
     this.origin = { x: this.fingertip.x, y: this.fingertip.y, z: 0 };
     return true;
@@ -227,10 +272,13 @@ export class HandTracker {
     this.landmarks = null;
     this.shape = null;
     this.side = null;
+    this.settledSide = null;
     this.fingertip = null;
+    this.yRot = 0;
     for (const f of this.imgFilters) f.reset();
     for (const f of this.shapeFilters) f.reset();
     this.spanFilter.reset();
+    this.yRotFilter.reset();
   }
 
   private stopStream(): void {
@@ -277,6 +325,20 @@ export function palmSpansPx(
     out[i] = pixelSpan(a, b, width, height);
   }
   return out;
+}
+
+/**
+ * Lateralidade estável: um track novo de perfil pode oscilar; fora disso
+ * trava no lado detectado até perder a mão. Não altera yRot.
+ */
+export function resolveHandSide(
+  detected: HandSide,
+  settled: HandSide | null,
+  yRot: number,
+): { side: HandSide; settled: HandSide | null } {
+  if (settled) return { side: settled, settled };
+  if (Math.abs(Math.cos(yRot)) < PROFILE_COS_EPS) return { side: detected, settled: null };
+  return { side: detected, settled: detected };
 }
 
 /**

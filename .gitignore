@@ -1,6 +1,9 @@
 node_modules/
 dist/
 
+# Gerado pelo Vite a partir de node_modules / download do modelo (não versionar ~30 MB).
+public/mediapipe/
+
 # O OBJ (236 MB) passa do limite de 100 MB por arquivo do GitHub. É o mesmo modelo
 # do GLB em referencias/; veja referencias/README.md para baixá-lo de novo.
 referencias/A04_digestive.obj

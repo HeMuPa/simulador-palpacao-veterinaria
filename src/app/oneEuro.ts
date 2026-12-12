@@ -58,6 +58,38 @@ export class OneEuro3 {
   }
 }
 
+/**
+ * 1€ em um ângulo: desenrola em relação à última amostra (salto ±π → ∓π vira
+ * um passo pequeno), filtra essa reta, e devolve em (−π, π].
+ */
+export class OneEuroAngle {
+  private readonly inner = new OneEuroFilter();
+  private unwrapped = 0;
+  private primed = false;
+
+  reset(): void {
+    this.inner.reset();
+    this.primed = false;
+  }
+
+  filter(theta: number, t: number, minCutoff: number, beta: number, dCutoff: number): number {
+    if (!this.primed) {
+      this.primed = true;
+      this.unwrapped = theta;
+      return wrapPi(this.inner.filter(theta, t, minCutoff, beta, dCutoff));
+    }
+    this.unwrapped += wrapPi(theta - this.unwrapped);
+    return wrapPi(this.inner.filter(this.unwrapped, t, minCutoff, beta, dCutoff));
+  }
+}
+
+function wrapPi(a: number): number {
+  const tau = Math.PI * 2;
+  let x = (a + Math.PI) % tau;
+  if (x < 0) x += tau;
+  return x - Math.PI;
+}
+
 function alpha(dt: number, cutoff: number): number {
   const r = 2 * Math.PI * cutoff * dt;
   return r / (r + 1);
