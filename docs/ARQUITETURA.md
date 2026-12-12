@@ -2,7 +2,7 @@
 
 Guia para entender e navegar no simulador: o que cada módulo faz, como os dados fluem a cada quadro e por que as principais decisões foram tomadas.
 
-Para rodar e calibrar, veja o [README](../README.md). Para a teoria por trás (equações do artigo aplicadas ao modelo do gato), veja [mass-spring-integration.md](../mass-spring-integration.md).
+Para rodar, veja o [README](../README.md); para o que cada configuração do simulador faz, veja [CONFIGURACOES.md](CONFIGURACOES.md). Para a teoria por trás (equações do artigo aplicadas ao modelo do gato), veja [mass-spring-integration.md](../mass-spring-integration.md).
 
 ---
 

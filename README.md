@@ -27,41 +27,14 @@ Para entender o código (módulos, fluxo de dados e decisões de arquitetura), v
 
 ## Como usar
 
-- **Palpar:** clique num rim ou na bexiga e arraste o mouse para baixo. Solte para retirar o dedo.
-- **Girar a câmera:** arraste fora dos órgãos. **Zoom:** roda do mouse.
-- **HUD (canto superior esquerdo):** órgão, força (N) e profundidade (mm).
-- **Painel à direita:**
-  - gráfico força × profundidade (atual e anterior);
-  - calibração por órgão (Rins / Bexiga);
-  - dedo virtual (raio e profundidade máxima);
-  - visualização (opaco / translúcido / oculto por órgão, mapa de deformação, nós da física).
+1. Permita o uso da câmera e mostre a mão aberta, com a palma de frente para ela.
+2. Clique em **Começar** (depois, **Recentrar mão** ou a tecla **R**): o dedo virtual aparece logo à frente do gato.
+3. Aproxime a mão da tela para apertar e afaste para soltar. Enquanto o dedo toca o gato, o rodapé mostra a estrutura sob o dedo e uma linha com a pressão.
 
-### Calibração
+- **Girar a câmera:** arraste na cena. **Zoom:** roda do mouse.
+- **Barra do topo:** **Gato / Raio-X / Órgãos** mudam o que se vê; o ícone de câmera mostra a webcam; a engrenagem abre as configurações (cenário da bexiga, sensibilidade da mão, exibição e, recolhida em **Avançado**, a calibração do modelo).
 
-O controle principal é **Rigidez (K1)**: ele escala toda a resistência ao toque. Os demais refinam a forma da curva:
-
-| Controle | Efeito |
-|---|---|
-| Rigidez (K1) | Resistência geral (o "quão duro") |
-| Não linearidade | Quanto o tecido endurece conforme é deformado |
-| Deformação crítica | A partir de onde a curva fica linear |
-| Amortecimento | Rapidez para acomodar após o toque |
-| Fixação | Quanto o órgão resiste a se deslocar inteiro |
-| Enchimento (bexiga) | Vazia = pequena e flácida; cheia = maior e firme |
-| Pressão da urina (bexiga) | Incompressibilidade da urina (mais efeito quando cheia) |
-
-A calibração é salva automaticamente no navegador. Use **Exportar JSON** / **Importar JSON** para compartilhar um ajuste (por exemplo, o feito por um professor de veterinária) com o grupo.
-
-Valores padrão (dedo de 6 mm, 8 mm de profundidade):
-
-| Órgão | Força |
-|---|---|
-| Rim | ≈ 1,6 N |
-| Bexiga vazia | ≈ 0,3 N |
-| Bexiga padrão (70%) | ≈ 1,2 N |
-| Bexiga cheia | ≈ 1,8 N |
-
-O rim foi ajustado para a faixa da curva de rim do artigo (≈ 0,24 N a 8 mm com sonda de 1,9 mm), corrigida pela área de contato maior do dedo. A partir daí, o ajuste fino é por tato.
+O que cada configuração faz, em linguagem de quem usa (com os valores padrão e a referência de calibração), está em **[docs/CONFIGURACOES.md](docs/CONFIGURACOES.md)**.
 
 ## Estrutura
 
