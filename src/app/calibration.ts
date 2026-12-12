@@ -23,7 +23,10 @@ export interface ProbeParams {
   maxDepthMm: number;
   activationRadiusMm: number;
   activationHeightMm: number;
+  /** Sensibilidade do movimento: escala o deslocamento da mão em todas as direções. */
   gain: number;
+  /** Ganho extra só na profundidade (aproximar a mão da câmera): quanto o dedo afunda. */
+  depthGain: number;
   minCutoff: number;
   beta: number;
   dCutoff: number;
@@ -54,7 +57,7 @@ export function defaultCalibration(): Calibration {
     fill: { ...DEFAULT_FILL },
     skin: { ...DEFAULT_SKIN },
     probe: {
-      radiusMm: 6, maxDepthMm: 10, activationRadiusMm: 40, activationHeightMm: 50, gain: 1,
+      radiusMm: 6, maxDepthMm: 10, activationRadiusMm: 40, activationHeightMm: 50, gain: 1, depthGain: 1,
       minCutoff: 1, beta: 8, dCutoff: 1,
       handMinCutoff: 0.35, handBeta: 2, handDCutoff: 1,
     },

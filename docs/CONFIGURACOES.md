@@ -9,7 +9,7 @@ Para rodar o simulador, veja o [README](../README.md). Para entender o código, 
 ## Sumário
 
 1. [Como o modelo funciona, em um minuto](#1-como-o-modelo-funciona-em-um-minuto)
-2. [Na tela](#2-na-tela): barra do topo e mão
+2. [Na tela](#2-na-tela): tela inicial, tutorial, barra do topo e mão
 3. [Configurações](#3-configurações-a-engrenagem): cenário, mão e exibição
 4. [Avançado](#4-avançado): calibração do modelo
 5. [Voltar ao padrão, salvar e compartilhar](#5-voltar-ao-padrão-salvar-e-compartilhar)
@@ -43,10 +43,56 @@ Para rodar o simulador, veja o [README](../README.md). Para entender o código, 
 - **Indicador de situação:**
   - verde: mão detectada;
   - amarelo piscando: câmera ligada, mas nenhuma mão na imagem;
-  - laranja: câmera bloqueada ou com erro. Clique no indicador para abrir a câmera.
-- **Recentrar mão** (tecla **R**): coloca o dedo virtual logo à frente da pele do gato, na posição atual da sua mão. Use sempre que o dedo "fugir" ou depois de mudar de posição na cadeira.
-- **Primeiros passos:** na abertura, um cartão com três passos (permitir a câmera, mostrar a mão, **Começar**) marca ✓ sozinho. Se a câmera falhar, ele mostra o motivo e um botão **Tentar de novo**. **Explorar sem a mão** fecha o cartão para só olhar o modelo.
-- **Como usar:** ao clicar em **Começar**, os primeiros passos dão lugar às instruções de uso, com o botão **Continuar**. Elas podem ser revistas a qualquer momento pelo **?** no canto superior direito.
+  - laranja: câmera bloqueada ou com erro. Clique no indicador para abrir a câmera;
+  - amarelo piscando rápido, "Deixe a mão de frente para a câmera": a palma inclinou demais (mais de ~53°), e a profundidade do dedo fica errada enquanto ela estiver assim.
+- **Recentrar mão** (tecla **R**): a posição atual da sua mão passa a ser o dedo **encostado na pele** do gato, no ponto que fica no centro da tela. A partir dela, aproximar a mão da câmera aperta e afastar solta. Use sempre que o dedo "fugir" ou depois de mudar de posição na cadeira.
+- **Como usar:** cartão com as instruções de uso em texto, aberto pelo **?** no canto superior direito. Ele também aparece depois de **Começar** enquanto o tutorial nunca tiver sido feito neste navegador. Tem os botões **Continuar** e **Fazer o tutorial**.
+
+### Tela inicial
+
+Na abertura, um cartão mostra:
+- a imagem da câmera (espelhada, como num espelho), com uma **área marcada** no centro;
+- um **medidor de distância** (Longe · Distância boa · Perto);
+- uma **lista de checagens ao vivo**, cada uma com o valor medido: Mão aberta, Palma de frente (inclinação em graus), Dedos para cima (giro em graus) e Distância;
+- uma dica sobre a primeira coisa a corrigir.
+
+| Dica | Por quê |
+|---|---|
+| Mostre a mão aberta, com a palma de frente para a câmera | Nenhuma mão detectada |
+| Sua mão está saindo da imagem | Perto da borda o rastreamento falha |
+| Abra a mão: estique os dedos, principalmente o indicador | O indicador ou mais de um dedo está dobrado (mais de 50° na junta do meio). A ponta do indicador é o dedo virtual |
+| Deixe a palma de frente para a câmera | A palma está inclinada mais de 35°, medida pelo quanto ela encurta na imagem (largura e comprimento comparados com o tamanho real da mão). Inclinada, ela parece menor e o simulador entenderia que a mão se afastou |
+| Deixe a mão em pé, com os dedos apontando para cima | A mão está girada mais de 40° para o lado |
+| Aproxime um pouco a mão da câmera | A mão ocupa menos de ~25% da altura da imagem: o detector perde precisão |
+| Afaste um pouco a mão | A mão ocupa mais de ~60% da altura: apertar é aproximar a mão da câmera, e não sobraria espaço antes de ela sair da imagem |
+| Leve a mão mais para o centro | Fora do centro, a mão sai da imagem ao se mover |
+| Ótimo! Comece com a mão nesta posição | A área fica verde |
+
+Abaixo, o cartão explica que **a posição em que você começa é o dedo encostado na pele**: dali, aproximar a mão aperta e afastar solta. Essa é a única calibração; a tecla **R** marca uma nova posição a qualquer momento.
+
+A posição em que você clica é o ponto de partida do dedo. Por isso vale começar com a mão bem enquadrada.
+
+- **Fazer o tutorial** (2 min): o [tutorial guiado](#tutorial-guiado). É o botão em destaque na primeira visita.
+- **Começar:** vai direto para o gato. Depois que o tutorial foi feito uma vez, este passa a ser o botão em destaque.
+- **Explorar sem a mão:** fecha o cartão para só olhar o modelo.
+- Se a câmera falhar, o cartão mostra o motivo e o botão **Tentar de novo**.
+
+### Tutorial guiado
+
+Um cartão pequeno embaixo da tela ensina uma coisa por vez, com uma animação do gesto. Cada passo só avança quando você faz a ação; a barra mostra o quanto falta. O tutorial é opcional e pode ser refeito pelo **?** (Fazer o tutorial).
+
+| Passo | O que fazer | Conclui quando |
+|---|---|---|
+| 1. Mova o dedo | Levar a bolinha até cada um dos 3 alvos numerados que aparecem na tela (esquerda, direita, em cima) | O dedo chega nos três, em ordem |
+| 2. Encoste no gato | Com a mão parada, apertar **R** ou o botão **Recentrar mão** (que fica destacado). O cartão explica que essa posição passa a ser o dedo encostado na pele, e que dali aproximar aperta | O dedo é recentrado |
+| 3. Gire a vista | Arrastar com o mouse ou usar a roda | A câmera girou o suficiente |
+| 4. Veja por dentro | Clicar em **Raio-X** (destacado no topo) | A visão Raio-X está ativa |
+| 5. Encontre um rim | Aproximar a mão para apertar até sentir um rim | Um rim recebe ~0,1 N |
+
+- **Pular este passo ›** vai para o próximo; a bolinha desse passo fica vazada.
+- **‹ Voltar** volta um passo, e clicar numa bolinha vai direto àquele passo. O passo recomeça do zero.
+- **Sair do tutorial:** fecha a qualquer momento.
+- Se a mão some da câmera durante um passo que precisa dela, o cartão avisa "Não estou vendo sua mão".
 
 ### Durante a palpação
 
@@ -68,11 +114,13 @@ O painel abre por cima da cena e começa fechado. Em cima ficam as opções do d
 
 O enchimento controla duas coisas: a força da urina empurrando as paredes para fora e o quanto a urina resiste a ser comprimida (ver [Bexiga](#só-na-aba-bexiga)).
 
-### Mão: sensibilidade do movimento
+### Mão
 
 | Controle | Padrão | Faixa | Efeito |
 |---|---|---|---|
 | **Sensibilidade do movimento** | × 1,00 | × 0,25 a × 4 | Quanto o dedo virtual anda para cada movimento da sua mão, inclusive em direção à tela. Aumente se precisar mover muito a mão; diminua para movimentos finos e precisos. |
+| **Profundidade do aperto** | × 1,00 | × 0,3 a × 4 | Um ajuste a mais só para a profundidade: quanto o dedo afunda quando você aproxima a mão da câmera. Aumente se precisar chegar muito perto da câmera para apertar; diminua se o dedo afundar demais com pouco movimento. |
+
 
 ### Exibição
 
@@ -219,6 +267,7 @@ A linha de estatísticas mostra quantos pontos estão sendo simulados, o número
 **O que fica salvo:** tudo fica salvo no próprio navegador e volta na próxima visita.
 - **A calibração** (tecidos, dedo e região), na chave `palpacao-felina.calibracao.v1`.
 - **As preferências da interface** (visualização, opções de exibição e se o Avançado está aberto), em `palpacao-felina.interface.v2`.
+- **Se o tutorial já foi feito** (concluído ou abandonado), em `palpacao-felina.tutorial.v1`. Apagar essa chave faz o tutorial voltar a ser o botão em destaque.
 
 Cada navegador e cada computador tem o seu. Para levar uma calibração adiante, use **Exportar JSON** e **Importar JSON**; as preferências da interface não vão no arquivo.
 
@@ -234,7 +283,10 @@ Cada navegador e cada computador tem o seu. Para levar uma calibração adiante,
 | Padrões do dedo e dos filtros; salvar, exportar e importar | `src/app/calibration.ts` (`defaultCalibration`, `ProbeParams`) |
 | Os controles do painel (nome, faixa, escala, texto de ajuda) | `src/ui/panel.ts` (`TISSUE_SLIDERS`, `BLADDER_SLIDERS`, `SENSITIVITY`, `PROBE_SLIDERS`) |
 | Predefinições (Gato / Raio-X, bexiga), opções de exibição e preferências da interface | `src/ui/presets.ts` |
-| Barra do topo, mão, primeiros passos, Como usar, câmera | `src/ui/shell.ts` e `index.html` |
+| Barra do topo, mão, tela inicial, Como usar, câmera | `src/ui/shell.ts` e `index.html` |
+| Dicas de enquadramento da mão na tela inicial (limites de distância, inclinação e centro) | `src/app/handFraming.ts` |
+| Passos do tutorial e limiares de cada passo | `src/ui/tutorial.ts` (`makeSteps`) |
+| Animações dos passos do tutorial (SVG) | `src/ui/illustrations.ts` |
 | Como cada mudança chega à física e à cena | `src/main.ts` (`onCalibration`, `onToggle`, `applyViewMode`) |
 | A mola não linear (eq. 1 do artigo) | `src/physics/springForce.ts` |
 | Fixação e amortecimento por ponto | `src/physics/softBody.ts` (`derive`) |
@@ -246,6 +298,14 @@ Cada navegador e cada computador tem o seu. Para levar uma calibração adiante,
 3. **Aplicar a mudança:** trate o novo campo em `onCalibration` em `main.ts`.
 4. **Opção de exibição (liga/desliga):** acrescente o nome em `ToggleName` e `TOGGLE_DEFAULTS` (`presets.ts`), crie a caixa com `this.toggle(...)` em `panel.ts` e trate em `onToggle` em `main.ts`.
 5. **Atualize este guia.** Ele é o manual de quem usa.
+
+### Como acrescentar um passo ao tutorial
+
+1. Em `src/ui/tutorial.ts`, acrescente o id em `StepId` e em `TUTORIAL_STEPS` (a ordem do tutorial) e a fábrica do passo em `makeSteps`. Ela devolve título, texto, a mensagem de acerto e `update(entrada, dt)`, que diz o progresso (0–1) e quando o passo está feito.
+2. Se o passo precisar de algum estado do simulador que ainda não chega ao tutorial, acrescente o campo em `TutorialInput` e preencha em `main.ts` (no laço de quadros, onde chama `tutorial.update`).
+3. Para destacar um controle da tela durante o passo, use `highlight` com um seletor CSS.
+4. Desenhe a animação em `src/ui/illustrations.ts`, com a mesma chave do id.
+5. Teste a lógica em `tests/tutorial.test.ts`, com entradas sintéticas.
 
 Regra de bolso para onde pôr um controle novo:
 - **Configurações:** o que um aluno ou professor muda numa aula.

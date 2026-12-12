@@ -79,10 +79,13 @@ src/
     deformableOrgan.ts     corpo de física + mesh: atualiza posições/normais/cores
     palpation.ts           dedo virtual: mouse → sonda → força
     calibration.ts         estado da calibração, localStorage, exportar/importar JSON
+    handFraming.ts         enquadramento da mão na câmera (tela inicial)
   ui/                      INTERFACE (DOM puro)
     shell.ts               moldura: barra do topo, situação da mão, primeiros passos, Como usar, câmera
     panel.ts               gaveta de configurações: cenário, mão, exibição e Avançado (calibração)
     presets.ts             predefinições (Gato / Raio-X, bexiga), opções de exibição, preferências salvas
+    tutorial.ts            tutorial guiado: passos, limiares, cartão
+    illustrations.ts       animações SVG dos passos do tutorial
 tests/                     Vitest
   springForce.test.ts      eq. 1: continuidade, ramos, monotonia
   physics.test.ts          malha, incorporação, estabilidade, rins e bexiga
@@ -209,6 +212,8 @@ stateDiagram-v2
 - **`panel.ts`:** monta o painel em DOM puro. Os controles deslizantes são descritos por tabelas (`TISSUE_SLIDERS`, `BLADDER_SLIDERS`, `PROBE_SLIDERS`) e podem usar escala log. Mudanças chegam ao `main.ts` por callbacks.
 - **`shell.ts`:** a moldura sempre visível (barra do topo, indicador da mão, Recentrar, primeiros passos, cartão Como usar, janela da câmera).
 - **`presets.ts`:** predefinições de visualização e da bexiga, valores padrão das opções de exibição e as preferências da interface salvas no `localStorage`.
+- **`tutorial.ts`:** o tutorial guiado. Cada passo é uma função pura de `TutorialInput` (mão, força, câmera, visão…) para progresso; o `main.ts` monta a entrada a cada quadro. Não há calibração de profundidade à parte: o Recentrar (e o Começar) é a calibração. Ele põe a bolinha encostada na pele (`HAND_REST_GAP = 0` no `main.ts`), e a profundidade é a aproximação da mão a partir dali, vezes `probe.gain` e `probe.depthGain`.
+- **`app/handFraming.ts`:** mede a mão na tela inicial (`measureHand`): borda, dedos esticados (pela forma 3D), inclinação da palma (pelo encurtamento da largura e do comprimento na imagem em relação ao tamanho real), giro, distância (tamanho da palma corrigido da inclinação) e centro. `framingOf` escolhe a primeira coisa a corrigir. O `main.ts` usa a inclinação também durante o uso, para avisar no indicador da mão.
 - O que cada controle faz para quem usa está em [CONFIGURACOES.md](CONFIGURACOES.md).
 
 ### 4.11 `src/main.ts`: montagem e laço de quadros
